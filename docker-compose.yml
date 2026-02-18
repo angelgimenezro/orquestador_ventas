@@ -1,0 +1,183 @@
+networks:
+  frontend:
+    external: false
+    name: net_frontend
+  backend:
+    external: false
+    name: net_backend
+
+volumes:
+  npm_data:
+  npm_letsencrypt:
+  wp_data:
+  db_data:
+  redis_data:
+  n8n_data:
+  postgres_data:
+  kuma_data:
+
+
+services:
+  # ==========================================
+  # EDGE PROXY: Nginx Proxy Manager
+  # ==========================================
+  npm:
+    image: 'jc21/nginx-proxy-manager:latest'
+    container_name: edge_proxy
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '81:81'
+      - '443:443'
+    volumes:
+      - ./data/npm/data:/data
+      - ./data/npm/letsencrypt:/etc/letsencrypt
+    environment:
+      DISABLE_IPV6: 'true'
+    networks:
+      frontend:
+        aliases:
+          - tienda.com
+          - n8n.tienda.com
+      backend:
+    healthcheck:
+      test: [ "CMD", "/bin/check-health" ]
+      interval: 10s
+      timeout: 3s
+
+  # ==========================================
+  # DATABASE: MariaDB (WordPress)
+  # ==========================================
+  db:
+    image: mariadb:11
+    container_name: wp_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - ./data/mariadb:/var/lib/mysql
+    command: --innodb-buffer-pool-size=1G --transaction-isolation=READ-COMMITTED --binlog-format=ROW
+    networks:
+      - backend
+
+  # ==========================================
+  # CACHE: Redis
+  # ==========================================
+  redis:
+    image: redis:alpine
+    container_name: wp_redis
+    restart: unless-stopped
+    command: redis-server --save 60 1 --loglevel warning --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - ./data/redis:/data
+    networks:
+      - backend
+
+  # ==========================================
+  # E-COMMERCE: WordPress
+  # ==========================================
+  wordpress:
+    image: wordpress:php8.2-fpm
+    container_name: wp_app
+    restart: unless-stopped
+    depends_on:
+      - db
+      - redis
+    environment:
+      WORDPRESS_DB_HOST: ${WORDPRESS_DB_HOST}
+      WORDPRESS_DB_USER: ${WORDPRESS_DB_USER}
+      WORDPRESS_DB_PASSWORD: ${WORDPRESS_DB_PASSWORD}
+      WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME}
+      WORDPRESS_DEBUG: ${WORDPRESS_DEBUG:-0}
+    volumes:
+      - ./data/wordpress:/var/www/html
+      - ./config/php/local.ini:/usr/local/etc/php/conf.d/local.ini
+      - ./config/php/www.conf:/usr/local/etc/php-fpm.d/www.conf
+    networks:
+      - backend
+
+  # Nginx Sidecar for WordPress (Serving Static Content)
+  wp_nginx:
+    image: nginx:alpine
+    container_name: wp_webserver
+    restart: unless-stopped
+    depends_on:
+      - wordpress
+    volumes:
+      - ./data/wordpress:/var/www/html:ro
+      - ./config/nginx/wordpress.conf:/etc/nginx/conf.d/default.conf
+    networks:
+      - frontend
+      - backend
+
+  # ==========================================
+  # AUTOMATION DB: PostgreSQL (n8n)
+  # ==========================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: n8n_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_NON_ROOT_USER: ${POSTGRES_NON_ROOT_USER}
+      POSTGRES_NON_ROOT_PASSWORD: ${POSTGRES_NON_ROOT_PASSWORD}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      - ./scripts/init-data.sh:/docker-entrypoint-initdb.d/init-data.sh
+    networks:
+      - backend
+
+  # ==========================================
+  # AUTOMATION: n8n
+  # ==========================================
+  n8n:
+    image: docker.n8n.io/n8nio/n8n
+    container_name: n8n_app
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    environment:
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=postgres
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=${POSTGRES_DB}
+      - DB_POSTGRESDB_USER=${POSTGRES_NON_ROOT_USER}
+      - DB_POSTGRESDB_PASSWORD=${POSTGRES_NON_ROOT_PASSWORD}
+      - N8N_BASIC_AUTH_ACTIVE=${N8N_BASIC_AUTH_ACTIVE}
+      - N8N_BASIC_AUTH_USER=${N8N_BASIC_AUTH_USER}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_BASIC_AUTH_PASSWORD}
+      - N8N_HOST=${N8N_HOST}
+      - N8N_PORT=${N8N_PORT}
+      - N8N_PROTOCOL=${N8N_PROTOCOL}
+      - NODE_ENV=${NODE_ENV}
+      - WEBHOOK_URL=${WEBHOOK_URL}
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE}
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}
+      - N8N_PROXY_HOPS=1
+      - FASTRAX_CLIENT_ID=${FASTRAX_CLIENT_ID}
+      - FASTRAX_CLIENT_SECRET=${FASTRAX_CLIENT_SECRET}
+      - NODE_TLS_REJECT_UNAUTHORIZED=0
+    volumes:
+      - ./data/n8n:/home/node/.n8n
+      - ./config/margins.json:/home/node/margins.json:ro # Mounting margin config
+    networks:
+      - frontend
+      - backend
+
+  # ==========================================
+  # MONITORING: Uptime Kuma
+  # ==========================================
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    container_name: monitoring
+    restart: unless-stopped
+    volumes:
+      - ./data/uptime-kuma:/app/data
+    networks:
+      - frontend
+      - backend

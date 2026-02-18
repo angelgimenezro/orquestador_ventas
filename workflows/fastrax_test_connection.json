@@ -1,0 +1,204 @@
+﻿{
+    "name": "Fastrax - Test de Conexión",
+    "active": false,
+    "versionId": "1",
+    "nodes": [
+        {
+            "parameters": {},
+            "id": "start-node",
+            "name": "Inicio Manual",
+            "type": "n8n-nodes-base.manualTrigger",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://sisfxapi.fastrax.com.py:60253/MarketPlace/production.php",
+                "sendBody": true,
+                "contentType": "form-urlencoded",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "ope",
+                            "value": "94"
+                        },
+                        {
+                            "name": "cod",
+                            "value": "56137"
+                        },
+                        {
+                            "name": "pas",
+                            "value": "#,@BZ6*k<qB&GUeH.trWS)zE4=+dzM"
+                        }
+                    ]
+                },
+                "options": {
+                    "timeout": 30000,
+                    "allowUnauthorizedCerts": true,
+                    "response": {
+                        "response": {
+                            "responseFormat": "json"
+                        }
+                    }
+                }
+            },
+            "id": "http-request-node",
+            "name": "Consultar Versión API",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                450,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "boolean": [
+                        {
+                            "value1": "={{ $json.estatus === 0 || $json.estatus === 99 }}",
+                            "value2": true
+                        }
+                    ]
+                }
+            },
+            "id": "if-node",
+            "name": "¿Conexión OK?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                650,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "values": {
+                    "string": [
+                        {
+                            "name": "resultado",
+                            "value": "✅ CONEXIÓN EXITOSA"
+                        },
+                        {
+                            "name": "version_api",
+                            "value": "={{ $json.ver }}"
+                        },
+                        {
+                            "name": "fecha_version",
+                            "value": "={{ $json.dat }}"
+                        },
+                        {
+                            "name": "mensaje",
+                            "value": "={{ $json.cestatus }}"
+                        },
+                        {
+                            "name": "timestamp_solicitud",
+                            "value": "={{ $json.data_sol }}"
+                        },
+                        {
+                            "name": "timestamp_respuesta",
+                            "value": "={{ $json.data_ret }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "success-node",
+            "name": "Éxito",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 2,
+            "position": [
+                850,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "values": {
+                    "string": [
+                        {
+                            "name": "resultado",
+                            "value": "❌ ERROR DE CONEXIÓN"
+                        },
+                        {
+                            "name": "codigo_error",
+                            "value": "={{ $json.estatus }}"
+                        },
+                        {
+                            "name": "mensaje_error",
+                            "value": "={{ $json.cestatus }}"
+                        },
+                        {
+                            "name": "diagnostico",
+                            "value": "={{ $json.estatus === 1 ? 'Código de usuario incorrecto' : $json.estatus === 2 ? 'Contraseña incorrecta' : $json.estatus === 5 ? 'IP no autorizada (whitelist)' : $json.estatus === 61 ? 'SSL requerido' : 'Error desconocido' }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "error-node",
+            "name": "Error",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 2,
+            "position": [
+                850,
+                400
+            ]
+        }
+    ],
+    "connections": {
+        "Inicio Manual": {
+            "main": [
+                [
+                    {
+                        "node": "Consultar Versión API",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Consultar Versión API": {
+            "main": [
+                [
+                    {
+                        "node": "¿Conexión OK?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "¿Conexión OK?": {
+            "main": [
+                [
+                    {
+                        "node": "Éxito",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Error",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "Fastrax",
+            "id": "fastrax-tag"
+        }
+    ]
+}

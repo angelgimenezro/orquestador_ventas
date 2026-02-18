@@ -1,0 +1,518 @@
+{
+    "name": "Fastrax - Sincronizar Categorías (v3.4 - Fix Binary)",
+    "active": false,
+    "nodes": [
+        {
+            "parameters": {},
+            "id": "manual-start",
+            "name": "Inicio Manual",
+            "type": "n8n-nodes-base.manualTrigger",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://sisfxapi.fastrax.com.py:60253/MarketPlace/production.php",
+                "sendBody": true,
+                "contentType": "form-urlencoded",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "cod",
+                            "value": "56137"
+                        },
+                        {
+                            "name": "pas",
+                            "value": "#,@BZ6*k<qB&GUeH.trWS)zE4=+dzM"
+                        },
+                        {
+                            "name": "ope",
+                            "value": "91"
+                        },
+                        {
+                            "name": "dat",
+                            "value": "2000-01-01 00:00:00"
+                        },
+                        {
+                            "name": "sku",
+                            "value": ""
+                        }
+                    ]
+                },
+                "options": {
+                    "timeout": 60000,
+                    "allowUnauthorizedCerts": true,
+                    "response": {
+                        "response": {
+                            "responseFormat": "json"
+                        }
+                    }
+                }
+            },
+            "id": "get-fastrax",
+            "name": "Obtener Todas Fastrax",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                450,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "function decodeText(text) {\n    if (!text) return '';\n    let clean = String(text).split('+').join(' ');\n    try { clean = decodeURIComponent(clean); } catch (e) {}\n    return clean.replace(/[\\u2580-\\u259F▀■█]/g, ' ').replace(/\\s+/g, ' ').trim();\n}\n\nfunction makeSlug(text) {\n    return text.toLowerCase()\n      .normalize('NFD').replace(/[\\u0300-\\u036f]/g, \"\")\n      .replace(/[^a-z0-9]+/g, '-')\n      .replace(/^-+|-+$/g, '');\n}\n\nconst items = $input.all();\nconst rawCats = [];\nconst idMap = {};\n\n// 1. Extraer y Normalizar\nfor (let i = 1; i < items.length; i++) {\n  const item = items[i].json;\n  if (item.sku) {\n    const name = decodeText(item.nom || item.no2 || '');\n    const name_es = decodeText(item.no2 || '');\n    const cat = {\n        id: parseInt(item.sku),\n        parent_id: parseInt(item.par || 0),\n        name: name_es || name,\n        slug: makeSlug(name_es || name),\n        menu_order: item.ord || 0,\n        description: decodeText(item.met || ''),\n        raw: item\n    };\n    rawCats.push(cat);\n    idMap[cat.id] = cat;\n  }\n}\n\n// 2. Resolver Slug del Padre (para búsqueda posterior)\nfor (const cat of rawCats) {\n    if (cat.parent_id !== 0 && idMap[cat.parent_id]) {\n        cat.parent_slug = idMap[cat.parent_id].slug;\n    } else {\n        cat.parent_slug = null;\n        cat.parent_id = 0; // Forzar root si no tiene padre valido\n    }\n}\n\n// 3. Ordenamiento Topológico (Padres primero)\nconst sorted = [];\nconst processed = new Set([0]); // 0 es root (ya existe)\nlet remaining = [...rawCats];\n\nwhile (remaining.length > 0) {\n    // Buscar items cuyos padres ya han sido procesados\n    const processable = remaining.filter(c => processed.has(c.parent_id));\n    \n    if (processable.length === 0) {\n        // Si sobran items pero sus padres no estan (huerfanos), procesarlos como root\n        remaining.forEach(c => {\n             c.parent_id = 0; \n             c.parent_slug = null;\n             sorted.push({ json: c });\n        });\n        break;\n    }\n    \n    // Ordenar por ID para consistencia\n    processable.sort((a,b) => a.id - b.id);\n    \n    for (const c of processable) {\n        sorted.push({ json: c });\n        processed.add(c.id);\n    }\n    \n    remaining = remaining.filter(c => !processed.has(c.id));\n}\n\nreturn sorted;"
+            },
+            "id": "sort-topo",
+            "name": "Ordenar por Dependencia",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                650,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "batchSize": 1,
+                "options": {}
+            },
+            "id": "loop",
+            "name": "Loop Uno a Uno",
+            "type": "n8n-nodes-base.splitInBatches",
+            "typeVersion": 3,
+            "position": [
+                850,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "boolean": [
+                        {
+                            "value1": "={{ !!$json.parent_slug }}",
+                            "value2": true
+                        }
+                    ]
+                }
+            },
+            "id": "has-parent",
+            "name": "¿Tiene Padre?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                1050,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "https://tienda.com/wp-json/wc/v3/products/categories",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "slug",
+                            "value": "={{ $json.parent_slug }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "find-parent",
+            "name": "Buscar ID Padre WC",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "alwaysOutputData": true,
+            "position": [
+                1250,
+                200
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "BSuKNsSfw2uCTXIK",
+                    "name": "WooCommerce account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "https://tienda.com/wp-json/wc/v3/products/categories",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "slug",
+                            "value": "={{ $('Loop Uno a Uno').first().json.slug }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "find-self",
+            "name": "Buscarse a sí mismo",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "alwaysOutputData": true,
+            "position": [
+                1450,
+                300
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "BSuKNsSfw2uCTXIK",
+                    "name": "WooCommerce account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "boolean": [
+                        {
+                            "value1": "={{ !!$json.id }}",
+                            "value2": true
+                        }
+                    ]
+                }
+            },
+            "id": "exists-check",
+            "name": "¿Ya Existe?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                1650,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "PUT",
+                "url": "=https://tienda.com/wp-json/wc/v3/products/categories/{{ $json.id }}",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "name",
+                            "value": "={{ $('Loop Uno a Uno').first().json.name }}"
+                        },
+                        {
+                            "name": "description",
+                            "value": "={{ $('Loop Uno a Uno').first().json.description }}"
+                        },
+                        {
+                            "name": "parent",
+                            "value": "={{ $('Buscar ID Padre WC').item.json.id || 0 }}"
+                        },
+                        {
+                            "name": "menu_order",
+                            "value": "={{ $('Loop Uno a Uno').first().json.menu_order }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "update",
+            "name": "Actualizar",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1900,
+                200
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "BSuKNsSfw2uCTXIK",
+                    "name": "WooCommerce account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://tienda.com/wp-json/wc/v3/products/categories",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "name",
+                            "value": "={{ $('Loop Uno a Uno').first().json.name }}"
+                        },
+                        {
+                            "name": "slug",
+                            "value": "={{ $('Loop Uno a Uno').first().json.slug }}"
+                        },
+                        {
+                            "name": "description",
+                            "value": "={{ $('Loop Uno a Uno').first().json.description }}"
+                        },
+                        {
+                            "name": "parent",
+                            "value": "={{ $('Buscar ID Padre WC').item.json.id || 0 }}"
+                        },
+                        {
+                            "name": "menu_order",
+                            "value": "={{ $('Loop Uno a Uno').first().json.menu_order }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "create",
+            "name": "Crear",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1900,
+                400
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "BSuKNsSfw2uCTXIK",
+                    "name": "WooCommerce account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "https://tienda.com/wp-json/wc/v3/products/categories",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "per_page",
+                            "value": "100"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "fetch-all-woo-cats",
+            "name": "Obtener Todas Cats Woo",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "alwaysOutputData": true,
+            "position": [
+                2500,
+                300
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "BSuKNsSfw2uCTXIK",
+                    "name": "WooCommerce account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "// Generar Archivo JSON Map\nconst items = $input.all();\nconst map = {};\n\nfor (const item of items) {\n  const cat = item.json;\n  // Buscar el meta_data '_fastrax_category_id'\n  const meta = (cat.meta_data || []).find(m => m.key === '_fastrax_category_id');\n  if (meta && meta.value) {\n      map[meta.value.toString()] = cat.id;\n  }\n}\n\n// RETURN BINARY DATA FOR WRITE NODE\nconst jsonString = JSON.stringify(map);\nconst binaryData = Buffer.from(jsonString).toString('base64');\n\nreturn [\n  {\n    json: { success: true },\n    binary: {\n      data: {\n        data: binaryData,\n        mimeType: 'application/json',\n        fileName: 'fastrax_category_map.json'\n      }\n    }\n  }\n];"
+            },
+            "id": "build-map-json",
+            "name": "Construir JSON Mapa",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                2700,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "fileName": "/home/node/.n8n-files/fastrax_category_map.json",
+                "dataPropertyName": "data"
+            },
+            "id": "write-file",
+            "name": "Escribir Archivo Mapa",
+            "type": "n8n-nodes-base.writeBinaryFile",
+            "typeVersion": 1,
+            "position": [
+                2900,
+                300
+            ]
+        }
+    ],
+    "connections": {
+        "Inicio Manual": {
+            "main": [
+                [
+                    {
+                        "node": "Obtener Todas Fastrax",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Obtener Todas Fastrax": {
+            "main": [
+                [
+                    {
+                        "node": "Ordenar por Dependencia",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Ordenar por Dependencia": {
+            "main": [
+                [
+                    {
+                        "node": "Loop Uno a Uno",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Loop Uno a Uno": {
+            "main": [
+                [
+                    {
+                        "node": "¿Tiene Padre?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Obtener Todas Cats Woo",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "¿Tiene Padre?": {
+            "main": [
+                [
+                    {
+                        "node": "Buscar ID Padre WC",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Buscarse a sí mismo",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Buscar ID Padre WC": {
+            "main": [
+                [
+                    {
+                        "node": "Buscarse a sí mismo",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Buscarse a sí mismo": {
+            "main": [
+                [
+                    {
+                        "node": "¿Ya Existe?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "¿Ya Existe?": {
+            "main": [
+                [
+                    {
+                        "node": "Actualizar",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Crear",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Actualizar": {
+            "main": [
+                [
+                    {
+                        "node": "Loop Uno a Uno",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Crear": {
+            "main": [
+                [
+                    {
+                        "node": "Loop Uno a Uno",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Obtener Todas Cats Woo": {
+            "main": [
+                [
+                    {
+                        "node": "Construir JSON Mapa",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Construir JSON Mapa": {
+            "main": [
+                [
+                    {
+                        "node": "Escribir Archivo Mapa",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

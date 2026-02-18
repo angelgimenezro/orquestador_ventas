@@ -1,0 +1,42 @@
+{
+    "sync_settings": {
+        "stock_check_interval_minutes": 5,
+        "full_catalog_sync_hours": 24,
+        "image_download_enabled": true,
+        "max_products_per_batch": 50
+    },
+    "pricing": {
+        "default_margin": 1.30,
+        "category_margins": {
+            "electronics": 1.25,
+            "clothing": 1.40,
+            "accessories": 1.35,
+            "home": 1.30
+        },
+        "brand_margins": {},
+        "minimum_margin": 1.15,
+        "rounding_to_nearest": 100,
+        "use_promotional_prices": true
+    },
+    "stock_management": {
+        "sum_all_locations": true,
+        "locations": {
+            "1": "Ciudad del Este",
+            "3": "Asunción"
+        },
+        "out_of_stock_threshold": 0,
+        "low_stock_threshold": 5
+    },
+    "product_filters": {
+        "import_blocked_products": false,
+        "categories": [],
+        "brands": [],
+        "groups": []
+    },
+    "error_handling": {
+        "max_retries": 3,
+        "retry_delay_seconds": 5,
+        "continue_on_error": true,
+        "log_errors_to_file": true
+    }
+}

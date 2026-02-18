@@ -1,0 +1,114 @@
+{
+    "name": "Fastrax - Utility: Reconstruir Mapa Categorías (Solo Woo)",
+    "active": false,
+    "nodes": [
+        {
+            "parameters": {},
+            "id": "manual-start",
+            "name": "Inicio Manual",
+            "type": "n8n-nodes-base.manualTrigger",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "https://tienda.com/wp-json/wc/v3/products/categories",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "per_page",
+                            "value": "100"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "fetch-all-woo-cats",
+            "name": "Obtener Todas Cats Woo",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "alwaysOutputData": true,
+            "position": [
+                450,
+                300
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "BSuKNsSfw2uCTXIK",
+                    "name": "WooCommerce account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "// Generar Archivo JSON Map desde Woo existente\nconst items = $input.all();\nconst map = {};\n\nfor (const item of items) {\n  const cat = item.json;\n  // Buscar el meta_data '_fastrax_category_id'\n  const meta = (cat.meta_data || []).find(m => m.key === '_fastrax_category_id');\n  if (meta && meta.value) {\n      map[meta.value.toString()] = cat.id;\n  }\n}\n\n// RETURN BINARY DATA FOR WRITE NODE\nconst jsonString = JSON.stringify(map);\nconst binaryData = Buffer.from(jsonString).toString('base64');\n\nreturn [\n  {\n    json: { success: true },\n    binary: {\n      data: {\n        data: binaryData,\n        mimeType: 'application/json',\n        fileName: 'fastrax_category_map.json'\n      }\n    }\n  }\n];"
+            },
+            "id": "build-map-json",
+            "name": "Construir JSON Mapa",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                650,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "fileName": "/home/node/.n8n-files/fastrax_category_map.json",
+                "dataPropertyName": "data"
+            },
+            "id": "write-file",
+            "name": "Escribir Archivo Mapa",
+            "type": "n8n-nodes-base.writeBinaryFile",
+            "typeVersion": 1,
+            "position": [
+                850,
+                300
+            ]
+        }
+    ],
+    "connections": {
+        "Inicio Manual": {
+            "main": [
+                [
+                    {
+                        "node": "Obtener Todas Cats Woo",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Obtener Todas Cats Woo": {
+            "main": [
+                [
+                    {
+                        "node": "Construir JSON Mapa",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Construir JSON Mapa": {
+            "main": [
+                [
+                    {
+                        "node": "Escribir Archivo Mapa",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

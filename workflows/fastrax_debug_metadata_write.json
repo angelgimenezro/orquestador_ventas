@@ -1,0 +1,323 @@
+{
+    "name": "Fastrax - Debug - Single Category Metadata (ID 24)",
+    "nodes": [
+        {
+            "parameters": {},
+            "id": "manual-start",
+            "name": "Inicio Manual",
+            "type": "n8n-nodes-base.manualTrigger",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "values": {
+                    "string": [
+                        {
+                            "name": "cat_name",
+                            "value": "Notebooks"
+                        },
+                        {
+                            "name": "cat_slug",
+                            "value": "notebooks"
+                        },
+                        {
+                            "name": "cat_id",
+                            "value": "24"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "set-cat",
+            "name": "Simular Categoría 24",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 2,
+            "position": [
+                450,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "https://tienda.com/wp-json/wc/v3/products/categories",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "slug",
+                            "value": "={{ $json.cat_slug }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "check-exists",
+            "name": "Buscar por Slug",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "alwaysOutputData": true,
+            "position": [
+                650,
+                300
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "BSuKNsSfw2uCTXIK",
+                    "name": "WooCommerce account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "boolean": [
+                        {
+                            "value1": "={{ !!$json.id }}",
+                            "value2": true
+                        }
+                    ]
+                }
+            },
+            "id": "exists-check",
+            "name": "¿Existe?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                850,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "PUT",
+                "url": "=https://tienda.com/wp-json/wc/v3/products/categories/{{ $json.id }}",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "name",
+                            "value": "={{ $('Simular Categoría 24').first().json.cat_name }}"
+                        },
+                        {
+                            "name": "description",
+                            "value": "Updated by Debug Metadata"
+                        },
+                        {
+                            "name": "meta_data",
+                            "value": "={{ [ { key: '_fastrax_category_id', value: $('Simular Categoría 24').first().json.cat_id } ] }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "update-cat",
+            "name": "Actualizar Metadata",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1100,
+                200
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "BSuKNsSfw2uCTXIK",
+                    "name": "WooCommerce account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://tienda.com/wp-json/wc/v3/products/categories",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "name",
+                            "value": "={{ $('Simular Categoría 24').first().json.cat_name }}"
+                        },
+                        {
+                            "name": "slug",
+                            "value": "={{ $('Simular Categoría 24').first().json.cat_slug }}"
+                        },
+                        {
+                            "name": "description",
+                            "value": "Created by Debug Metadata"
+                        },
+                        {
+                            "name": "meta_data",
+                            "value": "={{ [ { key: '_fastrax_category_id', value: $('Simular Categoría 24').first().json.cat_id } ] }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "create-cat",
+            "name": "Crear Metadata",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1100,
+                400
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "BSuKNsSfw2uCTXIK",
+                    "name": "WooCommerce account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "=https://tienda.com/wp-json/wc/v3/products/categories/{{ $json.id }}",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": []
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "verify-update",
+            "name": "Verificar Update",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1300,
+                200
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "BSuKNsSfw2uCTXIK",
+                    "name": "WooCommerce account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "=https://tienda.com/wp-json/wc/v3/products/categories/{{ $json.id }}",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": []
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "verify-create",
+            "name": "Verificar Create",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1300,
+                400
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "BSuKNsSfw2uCTXIK",
+                    "name": "WooCommerce account"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "Inicio Manual": {
+            "main": [
+                [
+                    {
+                        "node": "Simular Categoría 24",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Simular Categoría 24": {
+            "main": [
+                [
+                    {
+                        "node": "Buscar por Slug",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Buscar por Slug": {
+            "main": [
+                [
+                    {
+                        "node": "¿Existe?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "¿Existe?": {
+            "main": [
+                [
+                    {
+                        "node": "Actualizar Metadata",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Crear Metadata",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Actualizar Metadata": {
+            "main": [
+                [
+                    {
+                        "node": "Verificar Update",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Crear Metadata": {
+            "main": [
+                [
+                    {
+                        "node": "Verificar Create",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

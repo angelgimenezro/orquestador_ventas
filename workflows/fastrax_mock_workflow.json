@@ -1,0 +1,131 @@
+{
+    "name": "Orquestador Fastrax (Mock Data)",
+    "nodes": [
+        {
+            "parameters": {
+                "rule": {
+                    "interval": [
+                        {
+                            "field": "hours",
+                            "seconds": 14400
+                        }
+                    ]
+                }
+            },
+            "name": "Schedule - Every 4 Hours",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "return [ { json: { token: \"mock_token_12345\" } } ];"
+            },
+            "name": "Mock Auth",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                450,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "return [\n  {\n    json: {\n      sku: \"MOCK-001\",\n      name: \"Auriculares Bluetooth Pasivos\",\n      cost_usd: 25.50,\n      stock: 150,\n      description: \"Auriculares económicos de alta duración.\"\n    }\n  },\n  {\n    json: {\n      sku: \"MOCK-002\",\n      name: \"Smartphone Gama Media\",\n      cost_usd: 120.00,\n      stock: 45,\n      description: \"Teléfono con buena cámara y batería.\"\n    }\n  },\n  {\n    json: {\n      sku: \"MOCK-003\",\n      name: \"Laptop Gamer Entry\",\n      cost_usd: 650.00,\n      stock: 5,\n      description: \"Laptop para juegos básicos.\"\n    }\n  }\n];"
+            },
+            "name": "Mock Catalog",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                650,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "// Load Margins (Mocked)\n// In production, use a 'Read Binary File' node before this to read /home/node/margins.json\n\nconst margins = {\n  \"dolar_custom_rate\": 7500,\n  \"percentage_low_cost\": 0.30,\n  \"percentage_medium_cost\": 0.20,\n  \"percentage_high_cost\": 0.15,\n  \"fixed_shipping_fee\": 15000\n};\n\nreturn items.map(item => {\n  const product = item.json;\n  const costUsd = product.cost_usd || 0;\n  let margin = margins.percentage_high_cost;\n  \n  if (costUsd < 50) margin = margins.percentage_low_cost;\n  else if (costUsd < 150) margin = margins.percentage_medium_cost;\n  \n  const costPyg = costUsd * margins.dolar_custom_rate;\n  const price = (costPyg * (1 + margin)) + margins.fixed_shipping_fee;\n  \n  // Add calculation details for debugging\n  return {\n    json: {\n      ...product,\n      calculated_price_pyg: Math.ceil(price),\n      applied_margin: margin,\n      exchange_rate: margins.dolar_custom_rate\n    }\n  }\n});"
+            },
+            "name": "Calculate Logic",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 1,
+            "position": [
+                850,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "create",
+                "resource": "product",
+                "name": "={{ $json.name }}",
+                "price": "={{ $json.calculated_price_pyg }}",
+                "sku": "={{ $json.sku }}",
+                "stock_quantity": "={{ $json.stock }}",
+                "manage_stock": true,
+                "description": "={{ $json.description }}"
+            },
+            "name": "WooCommerce Create",
+            "type": "n8n-nodes-base.wooCommerce",
+            "typeVersion": 1,
+            "position": [
+                1050,
+                300
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "4QOox7BRzrULmgYX",
+                    "name": "WooCommerce account"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "Schedule - Every 4 Hours": {
+            "main": [
+                [
+                    {
+                        "node": "Mock Auth",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Mock Auth": {
+            "main": [
+                [
+                    {
+                        "node": "Mock Catalog",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Mock Catalog": {
+            "main": [
+                [
+                    {
+                        "node": "Calculate Logic",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Calculate Logic": {
+            "main": [
+                [
+                    {
+                        "node": "WooCommerce Create",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}
