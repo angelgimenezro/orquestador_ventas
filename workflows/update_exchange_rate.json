@@ -1,0 +1,178 @@
+{
+  "name": "Utilidad - Actualizar Cotización BCP",
+  "nodes": [
+    {
+      "id": "group-note-0",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        50,
+        90
+      ],
+      "parameters": {
+        "content": "## 🔍 1. Disparador y Consulta API Extra",
+        "color": 4,
+        "height": 360,
+        "width": 450
+      }
+    },
+    {
+      "id": "group-note-1",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        510,
+        120
+      ],
+      "parameters": {
+        "content": "## 💾 2. Almacenamiento Caché",
+        "color": 3,
+        "height": 230,
+        "width": 650
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Cada mañana (08:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        100,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "manual-trigger",
+      "name": "Ejecución Manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        100,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://dolar.melizeche.com/api/1.0/",
+        "options": {}
+      },
+      "id": "get-bcp-rate",
+      "name": "Consultar Dolar Melizeche",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        320,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "filePath": "/home/node/.cache/margins.json"
+      },
+      "id": "read-margins",
+      "name": "Leer margins.json",
+      "type": "n8n-nodes-base.readBinaryFile",
+      "typeVersion": 1,
+      "position": [
+        540,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const binaryData = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst margins = JSON.parse(binaryData.toString('utf8'));\nconst bcpData = $(\"Consultar Dolar Melizeche\").first().json;\n\n// Extraer tasa referencial del BCP\nconst newRate = bcpData.dolarpy.bcp.referencial_diario || bcpData.dolarpy.bcp.venta;\n\nif (newRate && newRate > 5000) {\n  margins.dolar_custom_rate = Math.round(newRate);\n  margins.last_rate_update = new Date().toISOString();\n}\n\nconst marginsBuffer = Buffer.from(JSON.stringify(margins, null, 2), 'utf8');\nconst returnedBinary = await this.helpers.prepareBinaryData(marginsBuffer, 'margins.json', 'application/json');\n\nreturn {\n  json: margins,\n  binary: {\n    data: returnedBinary\n  }\n};"
+      },
+      "id": "merge-rate",
+      "name": "Actualizar Objeto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "write-margins",
+      "name": "Guardar margins.json",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        980,
+        220
+      ],
+      "notesInFlow": true,
+      "notes": "Bypassed write binary to avoid permission issues"
+    }
+  ],
+  "connections": {
+    "Cada mañana (08:00)": {
+      "main": [
+        [
+          {
+            "node": "Consultar Dolar Melizeche",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ejecución Manual": {
+      "main": [
+        [
+          {
+            "node": "Consultar Dolar Melizeche",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar Dolar Melizeche": {
+      "main": [
+        [
+          {
+            "node": "Leer margins.json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer margins.json": {
+      "main": [
+        [
+          {
+            "node": "Actualizar Objeto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar Objeto": {
+      "main": [
+        [
+          {
+            "node": "Guardar margins.json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

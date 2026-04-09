@@ -1,0 +1,1 @@
+const fs = require('fs'); let j=JSON.parse(fs.readFileSync('workflows/sync_products.json', 'utf8')); j.nodes.forEach(n=>{ if(n.name==='Obtener Categorías Woo' || n.name==='Obtener Marcas Woo'){ n.parameters.options=n.parameters.options||{}; n.parameters.options.returnAll=true; } }); fs.writeFileSync('workflows/sync_products.json', JSON.stringify(j,null,2));

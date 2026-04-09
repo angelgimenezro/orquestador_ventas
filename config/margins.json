@@ -1,9 +1,10 @@
 {
-  "dolar_custom_rate": 7500,
-  "percentage_low_cost": 0.30,
-  "percentage_medium_cost": 0.20,
+  "dolar_custom_rate": 6475,
+  "percentage_low_cost": 0.3,
+  "percentage_medium_cost": 0.2,
   "percentage_high_cost": 0.15,
   "fixed_shipping_fee": 15000,
   "threshold_low": 20,
-  "threshold_medium": 100
+  "threshold_medium": 100,
+  "last_rate_update": "2026-02-20T19:51:27.922Z"
 }

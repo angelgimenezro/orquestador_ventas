@@ -1,0 +1,731 @@
+{
+  "name": "Fastrax - Sincronizar Categorías",
+  "nodes": [
+    {
+      "id": "group-note-0",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        200
+      ],
+      "parameters": {
+        "content": "## 🎬 1. Inicio y Extracción",
+        "color": 4,
+        "height": 250,
+        "width": 800
+      }
+    },
+    {
+      "id": "group-note-1",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1020,
+        100
+      ],
+      "parameters": {
+        "content": "## ⚙️ 2. Fase 1: Creación de Nodos Padre",
+        "color": 5,
+        "height": 600,
+        "width": 2000
+      }
+    },
+    {
+      "id": "group-note-2",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        520
+      ],
+      "parameters": {
+        "content": "## 🔄 3. Fase 2: Construcción de Árbol Jerárquico",
+        "color": 3,
+        "height": 200,
+        "width": 1050
+      }
+    },
+    {
+      "parameters": {},
+      "id": "manual-start",
+      "name": "Inicio Manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reset static data for a fresh run\nconst staticData = $getWorkflowStaticData('global');\nstaticData.batches = [];\nreturn [{ json: { status: 'Memory Cleared' } }];"
+      },
+      "id": "clear-memory",
+      "name": "Reset Memory",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        450,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.FASTRAX_API_URL }}",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "cod",
+              "value": "={{ $env.FASTRAX_USER }}"
+            },
+            {
+              "name": "pas",
+              "value": "={{ $env.FASTRAX_PASS }}"
+            },
+            {
+              "name": "ope",
+              "value": "91"
+            },
+            {
+              "name": "dat",
+              "value": "2000-01-01 00:00:00"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000,
+          "allowUnauthorizedCerts": true,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "get-fastrax",
+      "name": "Obtener Todas Fastrax",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        650,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "function decodeText(text) {\n    if (!text) return '';\n    let clean = String(text).split('+').join(' ');\n    try { clean = decodeURIComponent(clean); } catch (e) {}\n    return clean.replace(/[\\u2580-\\u259F▀■█]/g, ' ').replace(/\\s+/g, ' ').trim();\n}\n\nfunction makeSlug(text) {\n    return text.toLowerCase()\n      .normalize('NFD').replace(/[\\u0300-\\u036f]/g, \"\")\n      .replace(/[^a-z0-9]+/g, '-')\n      .replace(/^-+|-+$/g, '');\n}\n\nconst items = $input.all();\nconst rawCats = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i].json;\n  if (Array.isArray(item)) {\n      for (const subItem of item) {\n            if (subItem.sku) {\n                const name = decodeText(subItem.no2 || subItem.nom || '');\n                rawCats.push({\n                    fastrax_id: parseInt(subItem.sku),\n                    parent_fastrax_id: parseInt(subItem.par) || 0,\n                    name: name,\n                    slug: makeSlug(name),\n                    description: decodeText(subItem.met || '')\n                });\n            }\n      }\n  } else if (item.sku) {\n    const name = decodeText(item.no2 || item.nom || '');\n    rawCats.push({\n        fastrax_id: parseInt(item.sku),\n        parent_fastrax_id: parseInt(item.par) || 0,\n        name: name,\n        slug: makeSlug(name),\n        description: decodeText(item.met || '')\n    });\n  }\n}\nreturn rawCats.map(c => ({ json: c }));"
+      },
+      "id": "prepare-data",
+      "name": "Preparar Datos (FULL)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        850,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 20,
+        "options": {}
+      },
+      "id": "loop-batch",
+      "name": "SplitInBatches (20)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1050,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/products/categories",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "per_page",
+              "value": "100"
+            },
+            {
+              "name": "slug",
+              "value": "={{ $json.slug }}"
+            }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": true,
+          "alwaysOutputData": true
+        }
+      },
+      "id": "get-woo-categories",
+      "name": "Get Woo Categories",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1250,
+        300
+      ],
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const wooCats = $('Get Woo Categories').all();\nconst currentBatch = $('SplitInBatches (20)').all();\n\nconst wooMap = {};\nwooCats.forEach(item => {\n    const cat = item.json;\n    if (!cat || !cat.id) return;\n    if (cat.meta_data) {\n        const ftrackId = cat.meta_data.find(m => m.key === '_fastrax_category_id');\n        if (ftrackId) wooMap[ftrackId.value.toString()] = cat.id;\n    }\n    wooMap['slug:' + cat.slug] = cat.id;\n});\n\nreturn currentBatch.map(item => ({\n    json: {\n        ...item.json,\n        woo_id: wooMap[item.json.fastrax_id.toString()] || wooMap['slug:' + item.json.slug] || 0\n    }\n}));"
+      },
+      "id": "match-by-id",
+      "name": "Match by ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1450,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const woo = $('Check Woo (Slug)').all();\nconst loop = $('SplitInBatches (20)').all(); \nconst merged = [];\n\nfor (const lItem of loop) {\n    const slug = lItem.json.slug;\n    const wItem = woo.find(w => w.json.slug === slug);\n    merged.push({\n        json: {\n            ...lItem.json,\n            fastrax_id: lItem.json.fastrax_id,\n            ...(wItem ? wItem.json : {}) // Merge WooCommerce data (id, etc) if found\n        }\n    });\n}\n\nreturn merged;"
+      },
+      "id": "merge-context-code",
+      "name": "Merge Context (Code)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1450,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.woo_id }}",
+              "operation": "larger",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "if-exists-id",
+      "name": "¿Existe en Woo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1650,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/products/categories/{{ $json.woo_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendBody": true,
+        "contentType": "json",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "description",
+              "value": "={{ $json.description }} <!-- fx:{{ $json.fastrax_id }} -->"
+            }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": true
+        }
+      },
+      "id": "update",
+      "name": "Actualizar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1850,
+        200
+      ],
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const updatedBatch = $input.all();\nconst originalBatch = $('Match by ID').all();\n\nreturn updatedBatch.map((item, index) => {\n    const orig = originalBatch.find(o => o.json.woo_id === item.json.id);\n    return {\n        json: {\n            ...item.json,\n            fastrax_id: orig ? orig.json.fastrax_id : null,\n            parent_fastrax_id: orig ? orig.json.parent_fastrax_id : 0\n        }\n    };\n});"
+      },
+      "id": "reattach-id-update",
+      "name": "Reattach ID (Update)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2050,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $('¿Existe en Woo?').all(1); // False branch (Not found)"
+      },
+      "id": "get-not-found",
+      "name": "Filtrar Nuevas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2050,
+        450
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/products/categories",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendBody": true,
+        "contentType": "json",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "name",
+              "value": "={{ $json.name }}"
+            },
+            {
+              "name": "slug",
+              "value": "={{ $json.slug }}"
+            },
+            {
+              "name": "meta_data",
+              "value": "=[{ \"key\": \"_fastrax_category_id\", \"value\": \"{{ $json.fastrax_id }}\" }]"
+            },
+            {
+              "name": "description",
+              "value": "={{ $json.description }} <!-- fx:{{ $json.fastrax_id }} -->"
+            }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": true
+        }
+      },
+      "id": "create",
+      "name": "Crear",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2250,
+        550
+      ],
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const createdItems = $input.all();\nconst originalBatch = $('Filtrar Nuevas').all();\n\nreturn createdItems.map((item, index) => {\n    const orig = originalBatch[index];\n    return {\n        json: {\n            ...item.json,\n            fastrax_id: orig ? orig.json.fastrax_id : null,\n            parent_fastrax_id: orig ? orig.json.parent_fastrax_id : 0\n        }\n    };\n});"
+      },
+      "id": "reattach-id-create",
+      "name": "Reattach ID (Create)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2450,
+        550
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append"
+      },
+      "id": "merge-final",
+      "name": "Merge Final",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        2650,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Accumulate current batch items into global Static Data\nconst staticData = $getWorkflowStaticData('global');\nconst currentItems = $input.all().map(item => {\n    let recoveredId = null;\n    // Handle nested HTTP NodeApiError\n    if (item.json.error?.response?.data?.data?.term_id) {\n        recoveredId = item.json.error.response.data.data.term_id;\n    } else if (item.json.data?.term_id) {\n        recoveredId = item.json.data.term_id;\n    }\n    \n    return {\n        id: item.json.id || recoveredId,\n        fastrax_id: item.json.fastrax_id,\n        parent_fastrax_id: item.json.parent_fastrax_id\n    };\n});\n\n// Append to existing array in memory\nstaticData.batches = (staticData.batches || []).concat(currentItems);\n\nreturn [{ json: { status: 'Batched Accrued', count: currentItems.length, total: staticData.batches.length } }];"
+      },
+      "id": "accrue-memory",
+      "name": "Accrue Memory",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2850,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst allItems = staticData.batches || [];\n\n// 1. Crear Mapa de ID de Fastrax -> ID de WooCommerce\nconst map = {};\nallItems.forEach(cat => {\n    if (cat.fastrax_id && cat.id) {\n        map[cat.fastrax_id.toString()] = cat.id;\n    }\n});\n\n// 2. Preparar batch para actualizar padres\nconst toUpdate = allItems.filter(cat => cat.parent_fastrax_id > 0 && cat.id)\n    .map(cat => {\n        const parentWooId = map[cat.parent_fastrax_id.toString()];\n        if (parentWooId) {\n            return { \n                id: cat.id, \n                parent: parentWooId,\n                name: cat.name // just for context\n            };\n        }\n        return null;\n    }).filter(x => x !== null);\n\nreturn [{\n    json: {\n        categoryMap: map,\n        toUpdateHierarchy: toUpdate\n    },\n    binary: {\n        data: {\n            data: Buffer.from(JSON.stringify(map, null, 2)).toString('base64'),\n            mimeType: 'application/json',\n            fileName: 'fastrax_category_map.json'\n        }\n    }\n}];"
+      },
+      "id": "generate-map-memory",
+      "name": "Generar Mapa Completo (Mem)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "toUpdateHierarchy",
+        "options": {}
+      },
+      "id": "split-hierarchy",
+      "name": "Split Hierarchy",
+      "type": "n8n-nodes-base.itemLists",
+      "typeVersion": 3,
+      "position": [
+        1850,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/products/categories/{{ $json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendBody": true,
+        "contentType": "json",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "parent",
+              "value": "={{ $json.parent }}"
+            }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": true
+        }
+      },
+      "id": "update-hierarchy",
+      "name": "Establecer Padre",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2050,
+        600
+      ],
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "id": "write-map-final",
+      "name": "Guardar Mapa Final",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1450,
+        600
+      ],
+      "notesInFlow": true,
+      "notes": "Bypassed write binary to avoid permission issues"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n    json: {\n        status: 'COMPLETED',\n        total_mapped: $input.first().json.count,\n        message: 'Category Sync Finished Successfully - Memory Aggregation'\n    }\n}];"
+      },
+      "id": "generate-summary",
+      "name": "Generar Resumen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1650,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "Result",
+              "value": "={{ $json }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "final-result",
+      "name": "Resultado Final",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        1850,
+        600
+      ]
+    }
+  ],
+  "connections": {
+    "Inicio Manual": {
+      "main": [
+        [
+          {
+            "node": "Reset Memory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reset Memory": {
+      "main": [
+        [
+          {
+            "node": "Obtener Todas Fastrax",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Todas Fastrax": {
+      "main": [
+        [
+          {
+            "node": "Preparar Datos (FULL)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Datos (FULL)": {
+      "main": [
+        [
+          {
+            "node": "SplitInBatches (20)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SplitInBatches (20)": {
+      "main": [
+        [
+          {
+            "node": "Generar Mapa Completo (Mem)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Woo Categories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Woo Categories": {
+      "main": [
+        [
+          {
+            "node": "Match by ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match by ID": {
+      "main": [
+        [
+          {
+            "node": "¿Existe en Woo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Existe en Woo?": {
+      "main": [
+        [
+          {
+            "node": "Actualizar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Filtrar Nuevas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar Nuevas": {
+      "main": [
+        [
+          {
+            "node": "Crear",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar": {
+      "main": [
+        [
+          {
+            "node": "Reattach ID (Update)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reattach ID (Update)": {
+      "main": [
+        [
+          {
+            "node": "Merge Final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear": {
+      "main": [
+        [
+          {
+            "node": "Reattach ID (Create)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reattach ID (Create)": {
+      "main": [
+        [
+          {
+            "node": "Merge Final",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Final": {
+      "main": [
+        [
+          {
+            "node": "Accrue Memory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accrue Memory": {
+      "main": [
+        [
+          {
+            "node": "SplitInBatches (20)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar Mapa Completo (Mem)": {
+      "main": [
+        [
+          {
+            "node": "Guardar Mapa Final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar Mapa Final": {
+      "main": [
+        [
+          {
+            "node": "Split Hierarchy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Hierarchy": {
+      "main": [
+        [
+          {
+            "node": "Establecer Padre",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Establecer Padre": {
+      "main": [
+        [
+          {
+            "node": "Generar Resumen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar Resumen": {
+      "main": [
+        [
+          {
+            "node": "Resultado Final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

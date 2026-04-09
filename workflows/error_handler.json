@@ -1,0 +1,77 @@
+{
+    "name": "Fastrax - Manejador de Errores Global",
+    "nodes": [
+        {
+            "parameters": {},
+            "id": "error-trigger",
+            "name": "Error Trigger",
+            "type": "n8n-nodes-base.errorTrigger",
+            "typeVersion": 1,
+            "position": [
+                100,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const errorData = $input.item.json;\nconst workflow = errorData.workflow;\nconst node = errorData.node;\nconst execution = errorData.execution;\n\nreturn {\n  workflow_name: workflow.name,\n  node_name: node.name,\n  error_message: errorData.error.message,\n  execution_id: execution.id,\n  execution_url: `https://n8n.servidor.com/execution/${execution.id}`,\n  timestamp: new Date().toISOString()\n};"
+            },
+            "id": "format-error",
+            "name": "Formatear Error",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                320,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://webhook.site/placeholder-alert",
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "text",
+                            "value": "=🚨 *Error en Workflow Fastrax*\n\n*Workflow:* {{ $json.workflow_name }}\n*Nodo:* {{ $json.node_name }}\n*Mensaje:* {{ $json.error_message }}\n*URL:* {{ $json.execution_url }}"
+                        }
+                    ]
+                }
+            },
+            "id": "send-alert",
+            "name": "Enviar Alerta (Webhook/Telegram)",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                540,
+                300
+            ]
+        }
+    ],
+    "connections": {
+        "error-trigger": {
+            "main": [
+                [
+                    {
+                        "node": "Formatear Error",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Formatear Error": {
+            "main": [
+                [
+                    {
+                        "node": "send-alert",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

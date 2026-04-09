@@ -1,0 +1,222 @@
+{
+    "name": "Fastrax - Limpieza de Catálogo",
+    "nodes": [
+        {
+            "parameters": {
+                "rule": {
+                    "interval": [
+                        {
+                            "field": "days"
+                        }
+                    ]
+                }
+            },
+            "id": "schedule-trigger",
+            "name": "Diario",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1.1,
+            "position": [
+                100,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "={{ $env.FASTRAX_API_URL }}",
+                "sendBody": true,
+                "contentType": "form-urlencoded",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "cod",
+                            "value": "={{ $env.FASTRAX_USER }}"
+                        },
+                        {
+                            "name": "pas",
+                            "value": "={{ $env.FASTRAX_PASS }}"
+                        },
+                        {
+                            "name": "ope",
+                            "value": "98"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "get-fastrax-active",
+            "name": "Productos Activos Fastrax",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                320,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/products",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "per_page",
+                            "value": "100"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "get-woo-products",
+            "name": "Productos Woo",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                320,
+                300
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "woocommerce123456",
+                    "name": "WooCommerce API (Auto)"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const fastraxItems = $('Productos Activos Fastrax').all();\nconst wooItems = $('Productos Woo').all();\n\n// Mapear SKUs base activos en Fastrax\nconst fastraxMap = {};\nfor (const item of fastraxItems) {\n  if (item.json.sku) fastraxMap[item.json.sku.toString()] = true;\n}\n\nconst ghosts = [];\nfor (const item of wooItems) {\n  const p = item.json;\n  const meta = p.meta_data || [];\n  \n  // Buscar el SKU base original de Fastrax en la metadata\n  const baseSkuMeta = meta.find(m => m.key === '_fastrax_sku');\n  \n  if (baseSkuMeta) {\n    const baseSku = baseSkuMeta.value.toString();\n    // Si el SKU base ya no existe en Fastrax, el producto es un \"ghost\"\n    if (!fastraxMap[baseSku]) {\n      ghosts.push({ \n        json: { \n          id: p.id, \n          sku: p.sku, \n          name: p.name \n        } \n      });\n    }\n  }\n}\n\nreturn ghosts;"
+            },
+            "id": "detect-ghosts",
+            "name": "Detectar Descontinuados",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                560,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "batchSize": 10,
+                "options": {}
+            },
+            "id": "batch-cleanup",
+            "name": "Limpieza por Lotes",
+            "type": "n8n-nodes-base.splitInBatches",
+            "typeVersion": 3,
+            "position": [
+                780,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/products/batch",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendBody": true,
+                "specifyBody": "json",
+                "jsonBody": "={{ JSON.stringify({\n  update: $input.all().map(item => ({\n    id: item.json.id,\n    status: 'draft',\n    catalog_visibility: 'hidden',\n    manage_stock: true,\n    stock_quantity: 0\n  }))\n}) }}",
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "disable-products",
+            "name": "Desactivar en Woo",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1000,
+                400
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "woocommerce123456",
+                    "name": "WooCommerce API (Auto)"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "schedule-trigger": {
+            "main": [
+                [
+                    {
+                        "node": "Productos Activos Fastrax",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Productos Woo",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Productos Activos Fastrax": {
+            "main": [
+                [
+                    {
+                        "node": "Detectar Descontinuados",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Productos Woo": {
+            "main": [
+                [
+                    {
+                        "node": "Detectar Descontinuados",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Detectar Descontinuados": {
+            "main": [
+                [
+                    {
+                        "node": "batch-cleanup",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "batch-cleanup": {
+            "main": [
+                [],
+                [
+                    {
+                        "node": "disable-products",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "disable-products": {
+            "main": [
+                [
+                    {
+                        "node": "batch-cleanup",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

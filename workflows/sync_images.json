@@ -1,0 +1,451 @@
+{
+  "name": "Fastrax - Sincronizar Imágenes",
+  "nodes": [
+    {
+      "id": "group-note-0",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        50,
+        200
+      ],
+      "parameters": {
+        "content": "## 🔍 1. Paginación y Filtrado Woo",
+        "color": 4,
+        "height": 250,
+        "width": 1200
+      }
+    },
+    {
+      "id": "group-note-1",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1260,
+        100
+      ],
+      "parameters": {
+        "content": "## 🖼️ 2. Descarga Binaria y Carga WP Media",
+        "color": 3,
+        "height": 250,
+        "width": 1250
+      }
+    },
+    {
+      "parameters": {},
+      "id": "manual-trigger",
+      "name": "Inicio Manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generar Páginas (1 a 15)\n// Ajustable según cantidad de productos (15 * 100 = 1500 productos)\nconst pages = [];\nfor (let i = 1; i <= 80; i++) {\n  pages.push({ json: { page: i } });\n}\nreturn pages;"
+      },
+      "id": "generate-pages",
+      "name": "Generar Páginas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        300,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "loop-pages",
+      "name": "Loop Páginas",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/products",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "per_page",
+              "value": "100"
+            },
+            {
+              "name": "page",
+              "value": "={{ $json.page }}"
+            },
+            {
+              "name": "meta_key",
+              "value": "_fastrax_sku"
+            },
+            {
+              "name": "status",
+              "value": "publish"
+            }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": true
+        }
+      },
+      "id": "get-products",
+      "name": "Obtener Productos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        700,
+        300
+      ],
+      "OnError": "continueErrorOutput",
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filtrar Candidatos\nconst items = $input.all();\nconst candidates = [];\nfor (const item of items) {\n  const p = item.json;\n  // Si hubo error en HTTP Request o página vacía\n  if (!p.id) continue;\n  \n  const meta = p.meta_data || [];\n  const skuMeta = meta.find(m => m.key === '_fastrax_sku');\n  if (skuMeta && skuMeta.value && (!p.images || p.images.length === 0)) {\n    candidates.push({\n      json: {\n        id: p.id,\n        sku: skuMeta.value,\n        name: p.name,\n        current_images: p.images || []\n      }\n    });\n  }\n}\nreturn candidates;"
+      },
+      "id": "filter-candidates",
+      "name": "Filtrar Candidatos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $input.all().length > 0 }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "check-candidates",
+      "name": "Hay Candidatos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "loop-products",
+      "name": "Loop Productos",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1300,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "cod",
+              "value": "={{ $env.FASTRAX_USER }}"
+            },
+            {
+              "name": "pas",
+              "value": "={{ $env.FASTRAX_PASS }}"
+            },
+            {
+              "name": "ope",
+              "value": "94"
+            },
+            {
+              "name": "sku",
+              "value": "={{ $json.sku }}"
+            }
+          ]
+        },
+        "url": "={{ $env.FASTRAX_API_URL }}",
+        "options": {
+          "timeout": 60000,
+          "allowUnauthorizedCerts": true,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "get-fastrax-images",
+      "name": "Obtener Imágenes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const responses = $input.all();\nconst batchItem = $('Loop Productos').first().json;\nconst binaries = [];\nfor (const item of responses) {\n    const data = item.json;\n    if (data.sku === batchItem.sku && Array.isArray(data.base64)) {\n        data.base64.forEach((b64, index) => {\n            let mime = 'image/jpeg';\n            let b64Str = b64;\n            if (b64.includes('data:image')) {\n                const match = b64.match(/data:image\\/(\\w+);base64,(.*)/);\n                if (match) {\n                    mime = `image/${match[1]}`;\n                    b64Str = match[2];\n                }\n            }\n            const filename = `${batchItem.sku}-${index}-${Date.now()}.jpg`;\n            binaries.push({\n                json: {filename, mime, product_id: batchItem.id},\n                binary: {data: {data: b64Str, mimeType: mime, fileName: filename}}\n            });\n        });\n    }\n}\nreturn binaries;"
+      },
+      "id": "prepare-binaries",
+      "name": "Preparar Binarios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wp/v2/media",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Disposition",
+              "value": "=attachment; filename=\"{{ $json.filename }}\""
+            },
+            {
+              "name": "Content-Type",
+              "value": "={{ $json.mime }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "binaryPropertyName": "data",
+        "options": {
+          "allowUnauthorizedCerts": true
+        },
+        "inputDataFieldName": "data"
+      },
+      "id": "upload-wordpress-v2",
+      "name": "Subir a WordPress",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1900,
+        200
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "wordpressAdmin123",
+          "name": "WordPress Admin (Auto)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const uploaded = $input.all();\nconst product = $('Loop Productos').first().json;\nconst newImages = uploaded.map(u => ({ id: u.json.id }));\nconst currentImages = product.current_images.map(img => ({ id: img.id }));\nconst finalImages = [...currentImages, ...newImages];\nif (newImages.length > 0) {\n  return [{json: {id: product.id, images: finalImages}}];\n} else {\n  return [];\n}"
+      },
+      "id": "aggregate-images",
+      "name": "Agrupar Imágenes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2100,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/products/{{ $json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ images: $json.images }) }}",
+        "options": {
+          "allowUnauthorizedCerts": true
+        }
+      },
+      "id": "update-product-images",
+      "name": "Actualizar Producto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2300,
+        200
+      ],
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Inicio Manual": {
+      "main": [
+        [
+          {
+            "node": "Generar Páginas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar Páginas": {
+      "main": [
+        [
+          {
+            "node": "Loop Páginas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Páginas": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Obtener Productos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Productos": {
+      "main": [
+        [
+          {
+            "node": "Filtrar Candidatos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar Candidatos": {
+      "main": [
+        [
+          {
+            "node": "Loop Productos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Productos": {
+      "main": [
+        [
+          {
+            "node": "Loop Páginas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Obtener Imágenes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Imágenes": {
+      "main": [
+        [
+          {
+            "node": "Preparar Binarios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Binarios": {
+      "main": [
+        [
+          {
+            "node": "Subir a WordPress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Subir a WordPress": {
+      "main": [
+        [
+          {
+            "node": "Agrupar Imágenes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agrupar Imágenes": {
+      "main": [
+        [
+          {
+            "node": "Actualizar Producto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar Producto": {
+      "main": [
+        [
+          {
+            "node": "Loop Productos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "Fastrax",
+      "id": "fastrax-tag"
+    }
+  ],
+  "id": "sync-images-workflow-id"
+}

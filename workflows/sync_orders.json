@@ -1,0 +1,533 @@
+{
+    "name": "Fastrax - Sincronizar Pedidos (Woo -> Fastrax)",
+    "nodes": [
+        {
+            "id": "group-note-0",
+            "name": "Sticky Note",
+            "type": "n8n-nodes-base.stickyNote",
+            "typeVersion": 1,
+            "position": [
+                50,
+                400
+            ],
+            "parameters": {
+                "content": "## 🛒 1. Recepción Webhook Real-time",
+                "color": 4,
+                "height": 250,
+                "width": 450
+            }
+        },
+        {
+            "id": "group-note-1",
+            "name": "Sticky Note",
+            "type": "n8n-nodes-base.stickyNote",
+            "typeVersion": 1,
+            "position": [
+                520,
+                200
+            ],
+            "parameters": {
+                "content": "## 🔀 2. Enrutamiento Lógico",
+                "color": 5,
+                "height": 650,
+                "width": 200
+            }
+        },
+        {
+            "id": "group-note-2",
+            "name": "Sticky Note",
+            "type": "n8n-nodes-base.stickyNote",
+            "typeVersion": 1,
+            "position": [
+                740,
+                200
+            ],
+            "parameters": {
+                "content": "## 📤 3. Operaciones Fastrax (Transaccional)",
+                "color": 3,
+                "height": 650,
+                "width": 660
+            }
+        },
+        {
+            "parameters": {
+                "event": "order.updated"
+            },
+            "id": "woo-trigger",
+            "name": "WooCommerce Trigger",
+            "type": "n8n-nodes-base.wooCommerceTrigger",
+            "typeVersion": 1,
+            "position": [
+                100,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const order = $input.item.json;\nconst status = order.status;\nconst meta = order.meta_data || [];\nconst fastraxId = meta.find(m => m.key === '_fastrax_order_id' || m.key === 'fastrax_order_id')?.value;\n\n// Extraer datos del cliente\nconst billing = order.billing || {};\nconst shipping = order.shipping || {};\nconst customer_name = `${billing.first_name || ''} ${billing.last_name || ''}`.trim();\nconst customer_phone = billing.phone || '';\nconst customer_email = billing.email || '';\nconst customer_city = billing.city || '';\nconst customer_address = `${billing.address_1 || ''} ${billing.address_2 || ''}`.trim();\n\n// Buscar documento (DNI/RUC) en meta_data comunes\nconst document_meta = meta.find(m => \n  m.key.includes('dni') || \n  m.key.includes('ruc') || \n  m.key.includes('documento') || \n  m.key.includes('vat_number')\n);\nconst customer_doc = document_meta?.value || '';\n\nreturn {\n  order_id: order.id,\n  status,\n  fastraxId,\n  order,\n  customer: {\n    nom: customer_name,\n    doc: customer_doc,\n    tel: customer_phone,\n    ema: customer_email,\n    ciu: customer_city,\n    dir: customer_address\n  }\n};"
+            },
+            "id": "router-logic",
+            "name": "Router de Estatus",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                340,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{ $json.status }}",
+                            "value2": "processing"
+                        }
+                    ]
+                }
+            },
+            "id": "is-processing",
+            "name": "¿Es Nuevo?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                560,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{ $json.status }}",
+                            "value2": "cancelled"
+                        }
+                    ]
+                }
+            },
+            "id": "is-cancelled",
+            "name": "¿Es Cancelado?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                560,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{ $json.status }}",
+                            "value2": "completed"
+                        }
+                    ]
+                }
+            },
+            "id": "is-completed",
+            "name": "¿Es Completado?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                560,
+                700
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const order = $('Router de Estatus').item.json.order;\nconst lineItems = order.line_items || [];\n\nconst skus = [];\nconst quantities = [];\nconst variations = [];\n\nfor (const item of lineItems) {\n  if (item.sku) {\n    skus.push(item.sku);\n    quantities.push(item.quantity);\n    \n    // Talles/Variantes: Extraer de metadata de Woo si existe\n    const variation_meta = item.meta_data || [];\n    const gra_meta = variation_meta.find(m => m.key === '_fastrax_gra' || m.key === 'pa_talle' || m.key === 'pa_color');\n    variations.push(gra_meta?.value || '');\n  }\n}\n\nreturn {\n  order_id: order.id,\n  skus: skus.join(','),\n  quantities: quantities.join(','),\n  variations: variations.join(','),\n  customer_note: order.customer_note || ''\n};"
+            },
+            "id": "format-new",
+            "name": "Formatear Nuevo",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                780,
+                280
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "={{ $env.FASTRAX_API_URL }}",
+                "sendBody": true,
+                "contentType": "form-urlencoded",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "cod",
+                            "value": "={{ $env.FASTRAX_USER }}"
+                        },
+                        {
+                            "name": "pas",
+                            "value": "={{ $env.FASTRAX_PASS }}"
+                        },
+                        {
+                            "name": "ope",
+                            "value": "12"
+                        },
+                        {
+                            "name": "cli",
+                            "value": "={{ $env.FASTRAX_CLI }}"
+                        },
+                        {
+                            "name": "ped",
+                            "value": "={{ $json.order_id }}"
+                        },
+                        {
+                            "name": "sku",
+                            "value": "={{ $json.skus }}"
+                        },
+                        {
+                            "name": "qtd",
+                            "value": "={{ $json.quantities }}"
+                        },
+                        {
+                            "name": "gra",
+                            "value": "={{ $json.variations }}"
+                        },
+                        {
+                            "name": "pgt",
+                            "value": "3"
+                        },
+                        {
+                            "name": "nom",
+                            "value": "={{ $('Router de Estatus').item.json.customer.nom }}"
+                        },
+                        {
+                            "name": "doc",
+                            "value": "={{ $('Router de Estatus').item.json.customer.doc }}"
+                        },
+                        {
+                            "name": "tel",
+                            "value": "={{ $('Router de Estatus').item.json.customer.tel }}"
+                        },
+                        {
+                            "name": "ema",
+                            "value": "={{ $('Router de Estatus').item.json.customer.ema }}"
+                        },
+                        {
+                            "name": "ciu",
+                            "value": "={{ $('Router de Estatus').item.json.customer.ciu }}"
+                        },
+                        {
+                            "name": "dir",
+                            "value": "={{ $('Router de Estatus').item.json.customer.dir }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "fastrax-create",
+            "name": "Crear en Fastrax",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1000,
+                280
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/orders/{{ $('Router de Estatus').item.json.order_id }}/notes",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "note",
+                            "value": "=✅ Reserva exitosa en Fastrax. ID: {{ $json.ped }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "note-create-ok",
+            "name": "Nota Éxito",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1220,
+                280
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "woocommerce123456",
+                    "name": "WooCommerce API (Auto)"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "={{ $env.FASTRAX_API_URL }}",
+                "sendBody": true,
+                "contentType": "form-urlencoded",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "cod",
+                            "value": "={{ $env.FASTRAX_USER }}"
+                        },
+                        {
+                            "name": "pas",
+                            "value": "={{ $env.FASTRAX_PASS }}"
+                        },
+                        {
+                            "name": "ope",
+                            "value": "16"
+                        },
+                        {
+                            "name": "pdc",
+                            "value": "={{ $('Router de Estatus').item.json.fastraxId }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "fastrax-cancel",
+            "name": "Borrar en Fastrax",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                780,
+                480
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/orders/{{ $('Router de Estatus').item.json.order_id }}/notes",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "note",
+                            "value": "=🛑 Reserva cancelada en Fastrax (ope: 16)."
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "note-cancel",
+            "name": "Nota Cancelado",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1000,
+                480
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "woocommerce123456",
+                    "name": "WooCommerce API (Auto)"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "={{ $env.FASTRAX_API_URL }}",
+                "sendBody": true,
+                "contentType": "form-urlencoded",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "cod",
+                            "value": "={{ $env.FASTRAX_USER }}"
+                        },
+                        {
+                            "name": "pas",
+                            "value": "={{ $env.FASTRAX_PASS }}"
+                        },
+                        {
+                            "name": "ope",
+                            "value": "15"
+                        },
+                        {
+                            "name": "pdc",
+                            "value": "={{ $('Router de Estatus').item.json.fastraxId }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "fastrax-bill",
+            "name": "Facturar en Fastrax",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                780,
+                680
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/orders/{{ $('Router de Estatus').item.json.order_id }}/notes",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "note",
+                            "value": "=📑 Pedido facturado en Fastrax (ope: 15)."
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "note-bill",
+            "name": "Nota Facturado",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1000,
+                680
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "woocommerce123456",
+                    "name": "WooCommerce API (Auto)"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "woo-trigger": {
+            "main": [
+                [
+                    {
+                        "node": "Router de Estatus",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Router de Estatus": {
+            "main": [
+                [
+                    {
+                        "node": "¿Es Nuevo?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "¿Es Nuevo?": {
+            "main": [
+                [
+                    {
+                        "node": "Formatear Nuevo",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "¿Es Cancelado?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "¿Es Cancelado?": {
+            "main": [
+                [
+                    {
+                        "node": "Borrar en Fastrax",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "¿Es Completado?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "¿Es Completado?": {
+            "main": [
+                [
+                    {
+                        "node": "Facturar en Fastrax",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Formatear Nuevo": {
+            "main": [
+                [
+                    {
+                        "node": "Crear en Fastrax",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Crear en Fastrax": {
+            "main": [
+                [
+                    {
+                        "node": "Nota Éxito",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Borrar en Fastrax": {
+            "main": [
+                [
+                    {
+                        "node": "Nota Cancelado",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Facturar en Fastrax": {
+            "main": [
+                [
+                    {
+                        "node": "Nota Facturado",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

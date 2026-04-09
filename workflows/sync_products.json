@@ -1,0 +1,782 @@
+{
+  "name": "Fastrax - Sincronizar Productos",
+  "nodes": [
+    {
+      "id": "group-note-0",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -20,
+        100
+      ],
+      "parameters": {
+        "content": "## 🎬 1. Inicio y Configuración",
+        "color": 4,
+        "height": 480,
+        "width": 440
+      }
+    },
+    {
+      "id": "group-note-1",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        440,
+        250
+      ],
+      "parameters": {
+        "content": "## 🔍 2. Mapeo Contextual Woo",
+        "color": 5,
+        "height": 350,
+        "width": 1100
+      }
+    },
+    {
+      "id": "group-note-2",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1840,
+        250
+      ],
+      "parameters": {
+        "content": "## 📥 3. Extracción Fastrax (Delta y Stock)",
+        "color": 2,
+        "height": 350,
+        "width": 600
+      }
+    },
+    {
+      "id": "group-note-3",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2460,
+        150
+      ],
+      "parameters": {
+        "content": "## ⚙️ 4. Procesamiento Local y Sync Batches WooCommerce",
+        "color": 3,
+        "height": 270,
+        "width": 1250
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Cada 15 Minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        100,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://dolar.melizeche.com/api/1.0/",
+        "options": {}
+      },
+      "id": "read-margins-file",
+      "name": "Leer Archivo Márgenes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        240,
+        150
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let margins = {\n  \"dolar_custom_rate\": 6475,\n  \"percentage_low_cost\": 0.3,\n  \"percentage_medium_cost\": 0.2,\n  \"percentage_high_cost\": 0.15,\n  \"fixed_shipping_fee\": 15000,\n  \"threshold_low\": 20,\n  \"threshold_medium\": 100,\n  \"last_rate_update\": new Date().toISOString()\n};\n\nconst bcpData = $input.item.json || {}; \nif (bcpData && bcpData.dolarpy && bcpData.dolarpy.bcp) {\n    const newRate = bcpData.dolarpy.bcp.referencial_diario || bcpData.dolarpy.bcp.venta;\n    if (newRate && newRate > 5000) {\n        margins.dolar_custom_rate = Math.round(newRate);\n    }\n} else if ($json && $json.dolarpy && $json.dolarpy.bcp) {\n    // Fallback for older n8n syntax\n    const newRate = $json.dolarpy.bcp.referencial_diario || $json.dolarpy.bcp.venta;\n    if (newRate && newRate > 5000) {\n        margins.dolar_custom_rate = Math.round(newRate);\n    }\n}\n\nreturn { json: margins };"
+      },
+      "id": "parse-margins",
+      "name": "Parsear Márgenes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        150
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "manual-start",
+      "name": "Inicio Manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        20,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Si la ejecucion viene de Prueba/Manual usamos un historico amplio (2020) para poblar todo el catalogo inicial.\n// Si viene del cron, usamos la ultima hora.\n\nlet isManual = true;\ntry {\n  isManual = $('Cada 15 Minutos').first() === undefined;\n} catch(e) {}\n\nlet start_date;\nif (isManual) {\n    start_date = new Date('2020-01-01T00:00:00').toISOString();\n} else {\n    const now = new Date();\n    start_date = new Date(now.getTime() - (60 * 60 * 1000)).toISOString();\n}\n\nreturn [\n  {\n    json: {\n      start_date: start_date,\n      end_date: new Date().toISOString()\n    }\n  }\n];"
+      },
+      "id": "delta-date-calculation",
+      "name": "Calcular Fechas Delta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/products/categories?context=edit",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "per_page",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": true,
+          "returnAll": true
+        }
+      },
+      "id": "get-woo-categories",
+      "name": "Obtener Categorías Woo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        460,
+        320
+      ],
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/brands",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "per_page",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": true,
+          "alwaysOutputData": true
+        }
+      },
+      "id": "get-woo-brands",
+      "name": "Obtener Marcas Woo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "alwaysOutputData": true,
+      "position": [
+        460,
+        500
+      ],
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const brands = $input.all();\nconst map = {};\nfor (const item of brands) {\n  const b = item.json;\n  \n  // Try extracting from hidden HTML comment in description\n  if (b.description) {\n      const match = b.description.match(/<!-- fx:(\\d+) -->/);\n      if (match) {\n          map[match[1]] = b.id;\n          continue;\n      }\n  }\n\n  // Fallback: Also save by exact name\n  if (b.name) {\n      map[b.name.trim()] = b.id;\n  }\n}\nreturn [{ json: { brandMap: map } }];"
+      },
+      "id": "map-brands",
+      "name": "Mapear Marcas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const categories = $input.all();\nconst map = {};\nfor (const item of categories) {\n  const cat = item.json;\n  \n  // Try extracting from hidden HTML comment in description\n  if (cat.description) {\n      const match = cat.description.match(/<!-- fx:(\\d+) -->/);\n      if (match) {\n          map[match[1]] = cat.id;\n          continue;\n      }\n  }\n\n  // Fallback: Also save by exact name match just in case\n  if (cat.name) {\n      map[cat.name.trim()] = cat.id;\n  }\n}\nreturn [{ json: { categoryMap: map } }];"
+      },
+      "id": "map-categories",
+      "name": "Mapear Categorías",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/products",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "_fields", "value": "id,sku" },
+            { "name": "per_page", "value": "100" }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": true
+        }
+      },
+      "id": "get-all-products",
+      "name": "Obtener Todos los SKUs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "alwaysOutputData": true,
+      "position": [860, 320],
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst skuMap = {};\nfor (const item of items) {\n  const p = item.json;\n  if (p.sku) skuMap[p.sku.toString()] = p.id;\n}\nreturn [{ json: { skuMap } }];"
+      },
+      "id": "create-sku-map",
+      "name": "Crear Mapa Maestro SKUs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1060, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.FASTRAX_API_URL }}",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "cod",
+              "value": "={{ $env.FASTRAX_USER }}"
+            },
+            {
+              "name": "pas",
+              "value": "={{ $env.FASTRAX_PASS }}"
+            },
+            {
+              "name": "ope",
+              "value": "98"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000,
+          "allowUnauthorizedCerts": true,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "get-fastrax-stock",
+      "name": "Obtener Stock Fastrax (Op 98)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1880,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.FASTRAX_API_URL }}",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "cod",
+              "value": "={{ $env.FASTRAX_USER }}"
+            },
+            {
+              "name": "pas",
+              "value": "={{ $env.FASTRAX_PASS }}"
+            },
+            {
+              "name": "ope",
+              "value": "99"
+            },
+            {
+              "name": "dat",
+              "value": "={{ $('Calcular Fechas Delta').first().json.start_date.replace('T', ' ').slice(0, 19) }}"
+            }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": true
+        }
+      },
+      "id": "get-fastrax-delta",
+      "name": "Obtener Novedades (Op 99)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1880,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const deltaItems = $input.all();\nconst skuMap = $('Crear Mapa Maestro SKUs').first().json.skuMap || {};\nconst newProducts = [];\n\nfor (const item of deltaItems) {\n  const p = item.json;\n  if (p.sku && !skuMap[p.sku.toString()]) {\n    newProducts.push({ json: p });\n  }\n}\nreturn newProducts;"
+      },
+      "id": "filter-new-skus",
+      "name": "Filtrar Nuevos SKUs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst products = [];\nfor (const item of items) {\n  const data = item.json;\n  data.atv = parseInt(data.atv) || 0;\n  data.sal = parseInt(data.sal) || 0;\n  data.pre = parseFloat(data.pre) || 0;\n  if(data.sku) {\n      products.push({ json: data });\n  }\n}\nreturn products;"
+      },
+      "id": "clean-fastrax-data",
+      "name": "Limpiar Datos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.sal }}",
+              "operation": "largerEqual",
+              "value2": 0
+            },
+            {
+              "value1": "={{ $json.pre }}",
+              "operation": "larger",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "filter-valid",
+      "name": "Solo Stock > 0",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        2280,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 50,
+        "options": {}
+      },
+      "id": "batch-process",
+      "name": "Procesar por Lotes (50)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2480,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.FASTRAX_API_URL }}",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "cod",
+              "value": "={{ $env.FASTRAX_USER }}"
+            },
+            {
+              "name": "pas",
+              "value": "={{ $env.FASTRAX_PASS }}"
+            },
+            {
+              "name": "ope",
+              "value": "2"
+            },
+            {
+              "name": "sku",
+              "value": "={{ $items().map(item => item.json.sku).join(',') }}"
+            }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": true
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000
+      },
+      "id": "get-fastrax-details",
+      "name": "Detalles Fastrax (Op 2)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [
+        2700,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst validProducts = [];\nconst processedKeys = new Set(); // SKU-GRA unique key\n\nfunction tryParse(val) {\n    if (typeof val === 'string') {\n        val = val.trim();\n        if (val.startsWith('{') || val.startsWith('[')) {\n            try { return JSON.parse(val); } catch(e) {}\n        }\n    }\n    return val;\n}\n\nfunction extractProduct(obj) {\n    if (!obj || typeof obj !== 'object') return;\n    if (Array.isArray(obj)) {\n        obj.forEach(o => extractProduct(o));\n        return;\n    }\n    const sku = obj.sku || obj.SKU || obj.Codigo || obj.CODIGO || (obj.data && obj.data.sku);\n    if (!sku) return;\n\n    const variations = obj.grd || obj.GRD || [];\n    if (variations.length > 0 && Array.isArray(variations)) {\n        variations.forEach(v => {\n            const gra = `${v[1] || ''} ${v[3] || ''}`.trim();\n            const stock = parseInt(v[4] || 0);\n            const uniqueKey = `${sku}-${gra}`;\n            if (!processedKeys.has(uniqueKey)) {\n                processedKeys.add(uniqueKey);\n                validProducts.push({ \n                    json: { \n                        ...obj, \n                        sku: sku,\n                        gra: gra, \n                        sal: stock, \n                        nom: `${obj.nom || obj.Nombre || ''} ${gra}`.trim(),\n                        _unique_sku: gra ? `${sku}-${gra.replace(/\\s+/g, '-')}` : sku\n                    } \n                });\n            }\n        });\n    } else {\n        if (!processedKeys.has(sku.toString())) {\n            processedKeys.add(sku.toString());\n            validProducts.push({ \n                json: { \n                    ...obj, \n                    sku: sku,\n                    _unique_sku: sku\n                } \n            });\n        }\n    }\n}\n\nfor (const item of items) {\n    const root = item.json;\n    extractProduct(root);\n    if (root.data) extractProduct(tryParse(root.data));\n}\n\nif (validProducts.length === 0) {\n  return [{ json: { _ignore: true } }];\n}\nreturn validProducts;"
+      },
+      "id": "validate-details",
+      "name": "Validar Detalles",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2900,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nfunction cleanDescription(text) {\n  if (!text) return '';\n  let clean = String(text).split('+').join(' ');\n  try { clean = decodeURIComponent(clean); } catch(e) {}\n  // Convert &nbsp; to regular spaces\n  clean = clean.replace(/&nbsp;/g, ' ').replace(/&#160;/g, ' ');\n  clean = clean.replace(/&amp;/g, '&').replace(/&#8226;/g, '•');\n  // Strip inline color/background/font-family (let WP theme handle styling)\n  clean = clean.replace(/color\\s*:\\s*[^;}\\'\"]+;?/gi, '');\n  clean = clean.replace(/background-color\\s*:\\s*[^;}\\'\"]+;?/gi, '');\n  clean = clean.replace(/background\\s*:\\s*(?!.*(?:url|image|gradient))[^;}\\'\"]+;?/gi, '');\n  clean = clean.replace(/font-family\\s*:\\s*[^;}\\'\"]+;?/gi, '');\n  clean = clean.replace(/\\s*style\\s*=\\s*\"[;\\s]*\"\\s*/gi, ' ');\n  return clean;\n}\n\nfunction decodeText(text) {\n  if (!text) return '';\n  let clean = String(text).split('+').join(' ');\n  try { clean = decodeURIComponent(clean); } catch(e) {}\n  clean = clean.replace(/&nbsp;/g, ' ').replace(/&#160;/g, ' ');\n  return clean;\n}\n\nconst items = $input.all();\nconst createList = [];\nconst updateList = [];\n\nconst catMap = $('Mapear Categorías').first().json.categoryMap || {};\nconst skuMap = $('Crear Mapa Maestro SKUs').first().json.skuMap || {};\nconst brandMap = $('Mapear Marcas').first().json.brandMap || {};\n\nconst safetyBuffer = 3;\n\nfor (const item of items) {\n  const p = item.json;\n  if (!p._unique_sku) continue; \n  \n  let margin = parseFloat(p.margen) || 1.15;\n  let pxBase = parseFloat(p.pre) || 0;\n  let pxPromo = parseFloat(p.prm) || 0;\n  \n  if (p.isGuarani) {\n      if (pxBase > 0) pxBase = Math.round(pxBase / p.exchangeRate);\n      if (pxPromo > 0) pxPromo = Math.round(pxPromo / p.exchangeRate);\n  }\n  \n  const finalRegularPrice = Math.round(Math.round(pxBase * margin * 1.10) / 1000) * 1000;\n  const finalSalePrice = pxPromo > 0 ? Math.round(Math.round(pxPromo * margin * 1.10) / 1000) * 1000 : 0;\n  \n  const prices = {\n      regular_price: finalRegularPrice > 0 ? finalRegularPrice.toString() : '',\n      sale_price: finalSalePrice > 0 ? finalSalePrice.toString() : ''\n  };\n\n  if(!prices.regular_price && prices.sale_price) {\n      prices.regular_price = prices.sale_price;\n      prices.sale_price = '';\n  }\n\n  const categoriesSet = new Set();\n  const rawCatsStrings = String(p.caw || p.cat || '').trim();\n  const fastraxCats = rawCatsStrings.split(',').map(c => c.trim()).filter(c => c);\n  \n  fastraxCats.forEach(fid => {\n     let wooId = catMap[String(fid)];\n     if (wooId) categoriesSet.add(wooId); \n  });\n  const categories = Array.from(categoriesSet).map(id => ({ id }));\n\n  const brands = [];\n  let rawBrand = String(p.mar || '').trim();\n  let brandId = brandMap[rawBrand]; \n  \n  if (!brandId) brandId = brandMap[rawBrand.toLowerCase()]; \n  \n  if (brandId) brands.push(brandId);\n  \n  let sal = parseInt(p.sal) || 0;\n  if (sal <= safetyBuffer) sal = 0;\n\n  const wooProduct = {\n    sku: String(p._unique_sku).trim(),\n    name: decodeText(p.nom || ''),\n    type: 'simple',\n    status: 'publish',\n    description: cleanDescription(p.des || ''),\n    short_description: cleanDescription(p.bre || ''),\n    regular_price: prices.regular_price,\n    sale_price: prices.sale_price,\n    manage_stock: true,\n    stock_quantity: sal,\n    categories: categories,\n    brands: brands,               \n    'pwb-brand': brands,          \n    meta_data: [\n        { key: '_ean', value: p.ean || '' },\n        { key: '_warranty', value: decodeText(p.gar || '') },\n        { key: '_fastrax_sku', value: String(p.sku) },\n        { key: '_fastrax_gra', value: p.gra || '' },\n        { key: '_last_sync', value: new Date().toISOString() }\n    ]\n  };\n\n  const existingId = skuMap[wooProduct.sku];\n  if (existingId) {\n    wooProduct.id = existingId;\n    updateList.push(wooProduct);\n  } else {\n    createList.push(wooProduct);\n  }\n}\n\nreturn [{ json: { create: createList, update: updateList } }];"
+      },
+      "id": "prepare-woo-batch",
+      "name": "Preparar Batch Woo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3100,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/products/batch",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "allowUnauthorizedCerts": true
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 3000
+      },
+      "id": "sync-to-woo",
+      "name": "Sincronizar Woo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        3300,
+        220
+      ],
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": "sync-images-workflow-id"
+      },
+      "id": "trigger-images",
+      "name": "Disparar Imágenes",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        3500,
+        220
+      ]
+    }
+  ],
+  "connections": {
+    "Cada 15 Minutos": {
+      "main": [
+        [
+          {
+            "node": "Calcular Fechas Delta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular Fechas Delta": {
+      "main": [
+        [
+          {
+            "node": "Leer Archivo Márgenes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inicio Manual": {
+      "main": [
+        [
+          {
+            "node": "Leer Archivo Márgenes",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Calcular Fechas Delta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer Archivo Márgenes": {
+      "main": [
+        [
+          {
+            "node": "Parsear Márgenes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parsear Márgenes": {
+      "main": [
+        [
+          {
+            "node": "Obtener Categorías Woo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Categorías Woo": {
+      "main": [
+        [
+          {
+            "node": "Mapear Categorías",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Marcas Woo": {
+      "main": [
+        [
+          {
+            "node": "Mapear Marcas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mapear Categorías": {
+      "main": [
+        [
+          {
+            "node": "Obtener Marcas Woo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mapear Marcas": {
+      "main": [
+        [
+          {
+            "node": "Obtener Todos los SKUs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Todos los SKUs": {
+      "main": [
+        [
+          {
+            "node": "Crear Mapa Maestro SKUs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear Mapa Maestro SKUs": {
+      "main": [
+        [
+          {
+            "node": "Obtener Stock Fastrax (Op 98)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Obtener Novedades (Op 99)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Novedades (Op 99)": {
+      "main": [
+        [
+          {
+            "node": "Filtrar Nuevos SKUs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar Nuevos SKUs": {
+      "main": [
+        [
+          {
+            "node": "Procesar por Lotes (50)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Stock Fastrax (Op 98)": {
+      "main": [
+        [
+          {
+            "node": "Limpiar Datos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limpiar Datos": {
+      "main": [
+        [
+          {
+            "node": "Solo Stock > 0",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Solo Stock > 0": {
+      "main": [
+        [
+          {
+            "node": "Procesar por Lotes (50)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Procesar por Lotes (50)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Detalles Fastrax (Op 2)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detalles Fastrax (Op 2)": {
+      "main": [
+        [
+          {
+            "node": "Validar Detalles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar Detalles": {
+      "main": [
+        [
+          {
+            "node": "Preparar Batch Woo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Batch Woo": {
+      "main": [
+        [
+          {
+            "node": "Sincronizar Woo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sincronizar Woo": {
+      "main": [
+        [
+          {
+            "node": "Disparar Imágenes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

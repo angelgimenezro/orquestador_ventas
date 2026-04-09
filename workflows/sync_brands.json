@@ -1,0 +1,254 @@
+{
+  "id": "ee7BcPbv7Eba4eaS",
+  "name": "Fastrax - Sincronizar Marcas",
+  "active": false,
+  "nodes": [
+    {
+      "id": "note-1",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [50, 180],
+      "parameters": {
+        "content": "## 🏷️ Sincronizar Marcas (v3 — HTTP Request nodes)\n1. Descarga marcas de Fastrax\n2. Descarga marcas existentes de /wc/v3/brands\n3. Code: calcula diff → items individuales a crear\n4. HTTP Request node crea cada marca (sin tocar credentials en Code)",
+        "color": 4,
+        "height": 240,
+        "width": 550
+      }
+    },
+    {
+      "parameters": {},
+      "id": "manual-start",
+      "name": "Inicio Manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [100, 480]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.FASTRAX_API_URL }}",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "cod", "value": "={{ $env.FASTRAX_USER }}" },
+            { "name": "pas", "value": "={{ $env.FASTRAX_PASS }}" },
+            { "name": "ope", "value": "92" },
+            { "name": "dat", "value": "2000-01-01 00:00:00" },
+            { "name": "sku", "value": "" }
+          ]
+        },
+        "options": {
+          "timeout": 60000,
+          "allowUnauthorizedCerts": true,
+          "response": { "response": { "responseFormat": "json" } }
+        }
+      },
+      "id": "get-brands",
+      "name": "Obtener Marcas Fastrax",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [320, 480]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/brands",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "per_page", "value": "100" }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": true,
+          "alwaysOutputData": true
+        }
+      },
+      "id": "get-woo-brands",
+      "name": "Obtener Marcas Woo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [560, 480],
+      "alwaysOutputData": true,
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function decodeText(text) {\n    if (!text) return '';\n    let clean = String(text).split('+').join(' ');\n    try { clean = decodeURIComponent(clean); } catch (e) {}\n    return clean.replace(/[\\u2580-\\u259F▀■█]/g, ' ').replace(/\\s+/g, ' ').trim();\n}\n\n// 1. Parse Fastrax brands\nconst fastraxItems = $('Obtener Marcas Fastrax').all();\nconst fastraxBrands = {};\nfor (const item of fastraxItems) {\n  if (item.json.sku) {\n    const name = decodeText(item.json.nom || '');\n    if (name) {\n      const slug = name.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');\n      fastraxBrands[slug] = { name, fastrax_id: item.json.sku };\n    }\n  }\n}\n\n// 2. Existing WC brands map\nconst wooItems = $('Obtener Marcas Woo').all();\nconst existingBrands = {};\nfor (const item of wooItems) {\n  const b = item.json;\n  if (b && b.slug) existingBrands[b.slug] = { id: b.id, description: b.description || '' };\n}\n\n// 3. Return one item per brand to create (skip existing with correct description)\nconst result = [];\nfor (const [slug, fb] of Object.entries(fastraxBrands)) {\n  const targetDesc = `<!-- fx:${fb.fastrax_id} -->`;\n  if (!existingBrands[slug]) {\n    result.push({ json: { name: fb.name, slug, description: targetDesc, action: 'create' } });\n  } else {\n    const exist = existingBrands[slug];\n    if (!exist.description || !exist.description.includes(`fx:${fb.fastrax_id}`)) {\n      result.push({ json: { id: exist.id, description: targetDesc, action: 'update' } });\n    }\n  }\n}\n\nconsole.log(`Fastrax: ${Object.keys(fastraxBrands).length}, Actions: ${result.length}`);\n\nif (result.length === 0) {\n  return [{ json: { name: '__skip__', slug: '__skip__', description: '', action: 'none', total_fastrax: Object.keys(fastraxBrands).length } }];\n}\n\nreturn result;"
+      },
+      "id": "map-brands",
+      "name": "Calcular Diff",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [800, 480]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.action }}",
+              "operation": "notEqual",
+              "value2": "none"
+            }
+          ]
+        }
+      },
+      "id": "if-has-action",
+      "name": "¿Hay cambios?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1020, 480]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.action }}",
+              "operation": "equal",
+              "value2": "create"
+            }
+          ]
+        }
+      },
+      "id": "if-create-or-update",
+      "name": "¿Crear o Actualizar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1240, 340]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/brands",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendBody": true,
+        "contentType": "json",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "name", "value": "={{ $json.name }}" },
+            { "name": "slug", "value": "={{ $json.slug }}" },
+            { "name": "description", "value": "={{ $json.description }}" }
+          ]
+        },
+        "options": { "allowUnauthorizedCerts": true }
+      },
+      "id": "crear-marca",
+      "name": "Crear Marca",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1460, 240],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/brands/{{ $json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wooCommerceApi",
+        "sendBody": true,
+        "contentType": "json",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "description", "value": "={{ $json.description }}" }
+          ]
+        },
+        "options": { "allowUnauthorizedCerts": true }
+      },
+      "id": "actualizar-marca",
+      "name": "Actualizar Marca",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1460, 440],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "wooCommerceApi": {
+          "id": "woocommerce123456",
+          "name": "WooCommerce API (Auto)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "append"
+      },
+      "id": "merge-results",
+      "name": "Merge Resultados",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1700, 340]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst created = items.filter(i => i.json.status === 'created' || (i.json.slug && !i.json.status)).length;\nconst updated = items.filter(i => i.json.status === 'updated').length;\nreturn [{ json: { message: `Done! Created ${created}, Updated ${updated} brands.`, created, updated, total: items.length } }];"
+      },
+      "id": "resumen-final",
+      "name": "Resumen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1920, 340]
+    },
+    {
+      "parameters": {
+        "jsCode": "const total = $('Calcular Diff').all().length;\nreturn [{ json: { message: 'All brands up to date!', created: 0, updated: 0, total_fastrax: $('Obtener Marcas Fastrax').all().filter(i => i.json.sku).length } }];"
+      },
+      "id": "no-changes",
+      "name": "Sin Cambios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1240, 620]
+    }
+  ],
+  "connections": {
+    "Inicio Manual": {
+      "main": [[{ "node": "Obtener Marcas Fastrax", "type": "main", "index": 0 }]]
+    },
+    "Obtener Marcas Fastrax": {
+      "main": [[{ "node": "Obtener Marcas Woo", "type": "main", "index": 0 }]]
+    },
+    "Obtener Marcas Woo": {
+      "main": [[{ "node": "Calcular Diff", "type": "main", "index": 0 }]]
+    },
+    "Calcular Diff": {
+      "main": [[{ "node": "¿Hay cambios?", "type": "main", "index": 0 }]]
+    },
+    "¿Hay cambios?": {
+      "main": [
+        [{ "node": "¿Crear o Actualizar?", "type": "main", "index": 0 }],
+        [{ "node": "Sin Cambios", "type": "main", "index": 0 }]
+      ]
+    },
+    "¿Crear o Actualizar?": {
+      "main": [
+        [{ "node": "Crear Marca", "type": "main", "index": 0 }],
+        [{ "node": "Actualizar Marca", "type": "main", "index": 0 }]
+      ]
+    },
+    "Crear Marca": {
+      "main": [[{ "node": "Merge Resultados", "type": "main", "index": 0 }]]
+    },
+    "Actualizar Marca": {
+      "main": [[{ "node": "Merge Resultados", "type": "main", "index": 1 }]]
+    },
+    "Merge Resultados": {
+      "main": [[{ "node": "Resumen", "type": "main", "index": 0 }]]
+    }
+  }
+}

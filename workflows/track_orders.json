@@ -1,0 +1,381 @@
+{
+    "name": "Fastrax - Rastreo de Pedidos",
+    "nodes": [
+        {
+            "id": "group-note-0",
+            "name": "Sticky Note",
+            "type": "n8n-nodes-base.stickyNote",
+            "typeVersion": 1,
+            "position": [
+                50,
+                400
+            ],
+            "parameters": {
+                "content": "## 🎬 1. Disparador y Filtro",
+                "color": 4,
+                "height": 250,
+                "width": 650
+            }
+        },
+        {
+            "id": "group-note-1",
+            "name": "Sticky Note",
+            "type": "n8n-nodes-base.stickyNote",
+            "typeVersion": 1,
+            "position": [
+                710,
+                400
+            ],
+            "parameters": {
+                "content": "## 🔍 2. Consulta de Estatus ERP",
+                "color": 2,
+                "height": 250,
+                "width": 850
+            }
+        },
+        {
+            "id": "group-note-2",
+            "name": "Sticky Note",
+            "type": "n8n-nodes-base.stickyNote",
+            "typeVersion": 1,
+            "position": [
+                1580,
+                300
+            ],
+            "parameters": {
+                "content": "## 📤 3. Actualización eCommerce",
+                "color": 3,
+                "height": 450,
+                "width": 250
+            }
+        },
+        {
+            "parameters": {
+                "rule": {
+                    "interval": [
+                        {
+                            "field": "hours"
+                        }
+                    ]
+                }
+            },
+            "id": "schedule-trigger",
+            "name": "Cada 1 Hora",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1.1,
+            "position": [
+                100,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/orders",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "status",
+                            "value": "processing"
+                        },
+                        {
+                            "name": "per_page",
+                            "value": "50"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "get-processing-orders",
+            "name": "Pedidos en Proceso",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                320,
+                500
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "woocommerce123456",
+                    "name": "WooCommerce API (Auto)"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "jsCode": "const orders = $input.all();\nreturn orders.filter(o => {\n  const meta = o.json.meta_data || [];\n  return meta.some(m => m.key === '_fastrax_order_id' || m.key === 'fastrax_order_id');\n});"
+            },
+            "id": "filter-fastrax-orders",
+            "name": "Solo Pedidos Fastrax",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                540,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "batchSize": 1,
+                "options": {}
+            },
+            "id": "batch-orders",
+            "name": "Procesar Uno a Uno",
+            "type": "n8n-nodes-base.splitInBatches",
+            "typeVersion": 3,
+            "position": [
+                740,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "={{ $env.FASTRAX_API_URL }}",
+                "sendBody": true,
+                "contentType": "form-urlencoded",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "cod",
+                            "value": "={{ $env.FASTRAX_USER }}"
+                        },
+                        {
+                            "name": "pas",
+                            "value": "={{ $env.FASTRAX_PASS }}"
+                        },
+                        {
+                            "name": "ope",
+                            "value": "13"
+                        },
+                        {
+                            "name": "pdc",
+                            "value": "={{ $json.meta_data.find(m => m.key === '_fastrax_order_id' || m.key === 'fastrax_order_id').value }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "get-fastrax-status",
+            "name": "Consultar Estatus Fastrax",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                960,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const fastrax = $input.item.json;\nconst wooOrder = $('Procesar Uno a Uno').item.json;\n\n// sit mapping:\n// 6-Expedido, 7-Entregado\n// 2-Borrado\n\nlet newStatus = null;\nlet note = '';\n\nconst sitVal = parseInt(fastrax.sit);\n\nif (sitVal >= 6) {\n  newStatus = 'completed';\n  note = `Pedido completado en Fastrax (${fastrax.cestatus})`;\n} else if (sitVal === 2) {\n  newStatus = 'on-hold';\n  note = `ALERTA: El pedido fue borrado/cancelado en el sistema de Fastrax.`;\n} else {\n  // Otros estados intermedios: no cambiamos status pero podemos anotar\n  note = `Actualización Fastrax: ${fastrax.cestatus}`;\n}\n\nreturn {\n  order_id: wooOrder.id,\n  newStatus,\n  note,\n  changed: !!newStatus\n};"
+            },
+            "id": "map-status",
+            "name": "Mapear Estatus",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                1180,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "boolean": [
+                        {
+                            "value1": "={{ $json.changed }}",
+                            "value2": true
+                        }
+                    ]
+                }
+            },
+            "id": "is-status-changed",
+            "name": "¿Cambió Estatus?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                1400,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "method": "PUT",
+                "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/orders/{{ $json.order_id }}",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendBody": true,
+                "specifyBody": "json",
+                "jsonBody": "={{ JSON.stringify({ status: $json.newStatus, customer_note: $json.note }) }}",
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "update-woo-status",
+            "name": "Actualizar Pedido Woo",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1620,
+                400
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "woocommerce123456",
+                    "name": "WooCommerce API (Auto)"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "=https://{{ $env.DOMAIN_NAME }}/wp-json/wc/v3/orders/{{ $json.order_id }}/notes",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "wooCommerceApi",
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "note",
+                            "value": "={{ $json.note }}"
+                        }
+                    ]
+                },
+                "options": {
+                    "allowUnauthorizedCerts": true
+                }
+            },
+            "id": "add-woo-note",
+            "name": "Anotar en Woo",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                1620,
+                600
+            ],
+            "credentials": {
+                "wooCommerceApi": {
+                    "id": "woocommerce123456",
+                    "name": "WooCommerce API (Auto)"
+                }
+            }
+        }
+    ],
+    "connections": {
+        "schedule-trigger": {
+            "main": [
+                [
+                    {
+                        "node": "Pedidos en Proceso",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Pedidos en Proceso": {
+            "main": [
+                [
+                    {
+                        "node": "Solo Pedidos Fastrax",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Solo Pedidos Fastrax": {
+            "main": [
+                [
+                    {
+                        "node": "batch-orders",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "batch-orders": {
+            "main": [
+                [],
+                [
+                    {
+                        "node": "Consultar Estatus Fastrax",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Consultar Estatus Fastrax": {
+            "main": [
+                [
+                    {
+                        "node": "map-status",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "map-status": {
+            "main": [
+                [
+                    {
+                        "node": "¿Cambió Estatus?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "¿Cambió Estatus?": {
+            "main": [
+                [
+                    {
+                        "node": "Actualizar Pedido Woo",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Anotar en Woo",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Actualizar Pedido Woo": {
+            "main": [
+                [
+                    {
+                        "node": "batch-orders",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Anotar en Woo": {
+            "main": [
+                [
+                    {
+                        "node": "batch-orders",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

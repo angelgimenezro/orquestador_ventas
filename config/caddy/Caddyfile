@@ -1,0 +1,17 @@
+# Caddyfile for local zero-touch proxying
+# We use `tls internal` to generate local certificates without reaching out to Let's Encrypt
+
+{$DOMAIN_NAME} {
+    tls internal
+    reverse_proxy wp_webserver:80
+}
+
+{$SUBDOMAIN_N8N} {
+    tls internal
+    reverse_proxy n8n_app:5678
+}
+
+{$SUBDOMAIN_KUMA} {
+    tls internal
+    reverse_proxy monitoring:3001
+}

@@ -1,0 +1,1 @@
+const fs=require("fs"); let j=JSON.parse(fs.readFileSync("workflows/sync_categories.json", "utf8")); j.nodes.forEach(n=>{if(n.name==="Get Woo Categories"){let s=n.parameters.queryParameters.parameters.find(p=>p.name==="slug"); if(s)s.value="={{ $json.slug }}";}}); fs.writeFileSync("workflows/sync_categories.json", JSON.stringify(j,null,2));
