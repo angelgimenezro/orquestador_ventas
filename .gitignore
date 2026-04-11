@@ -16,3 +16,8 @@ tmp/
 *.log
 # OS specific
 Thumbs.db
+
+# IDEs / Editors
+.idea/
+.vscode/
+*.swp
