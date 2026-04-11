@@ -302,7 +302,7 @@ fi
 # 6. Ensure Uploads Directory Permissions (Zero-Touch fix for Docker Volume init)
 echo "📂 Enforcing correct permissions on wp-content/uploads..."
 mkdir -p /var/www/html/wp-content/uploads
-chown -R www-data:www-data /var/www/html/wp-content/uploads
+chown -R 33:33 /var/www/html/wp-content/uploads
 chmod -R 775 /var/www/html/wp-content/uploads
 echo "✅ Upload permissions secured for n8n."
 

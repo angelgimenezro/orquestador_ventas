@@ -1,4 +1,5 @@
 {
+  "id": "update-exchange-rate-id",
   "name": "Utilidad - Actualizar Cotización BCP",
   "nodes": [
     {

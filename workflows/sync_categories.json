@@ -1,4 +1,5 @@
 {
+  "id": "sync-categories-id",
   "name": "Fastrax - Sincronizar Categorías",
   "nodes": [
     {

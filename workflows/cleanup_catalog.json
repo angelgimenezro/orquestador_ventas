@@ -1,4 +1,5 @@
 {
+    "id": "cleanup-catalog-id",
     "name": "Fastrax - Limpieza de Catálogo",
     "nodes": [
         {
