@@ -845,6 +845,126 @@ button:hover, input[type="button"]:hover, input[type="reset"]:hover, input[type=
     border: 1px solid #333 !important;
     border-radius: 8px !important;
 }
+
+/* =========================================================
+   DUBAI IMPORTADOS - OVERHAUL DE LUJO AVANZADO 
+   ========================================================= */
+
+/* 1. Header & Search Bar */
+.dubai-header-search input[type="search"],
+.site-search input[type="search"] {
+    background: rgba(255, 255, 255, 0.08) !important;
+    color: var(--lujo-blanco) !important;
+    border: 1px solid rgba(212, 175, 55, 0.4) !important;
+    border-right: none !important;
+    backdrop-filter: blur(12px);
+}
+.dubai-header-search input[type="search"]:focus,
+.site-search input[type="search"]:focus {
+    background: rgba(255, 255, 255, 0.12) !important;
+    box-shadow: 0 0 15px rgba(212, 175, 55, 0.4) !important;
+}
+
+/* 2. Menu Navigation (Glass & Gold) */
+.main-navigation {
+    background: rgba(10, 10, 10, 0.8) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    border-bottom: 2px solid var(--lujo-dorado) !important;
+    backdrop-filter: blur(15px);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+}
+.main-navigation ul li a {
+    position: relative;
+    overflow: hidden;
+}
+.main-navigation ul li a::after {
+    content: '';
+    position: absolute;
+    bottom: 5px;
+    left: 15px;
+    right: 15px;
+    height: 2px;
+    background: var(--lujo-dorado);
+    transform: scaleX(0);
+    transition: transform 0.3s ease;
+    transform-origin: right;
+}
+.main-navigation ul li a:hover {
+    outline: none !important;
+    color: var(--lujo-dorado) !important;
+}
+.main-navigation ul li a:hover::after {
+    transform: scaleX(1);
+    transform-origin: left;
+}
+
+/* 3. Category Banner Redesign */
+.woocommerce-products-header {
+    background: radial-gradient(circle at center, rgba(31,31,31,1) 0%, rgba(10,10,10,1) 100%) !important;
+    border-bottom: 1px solid rgba(212, 175, 55, 0.3) !important;
+    box-shadow: inset 0 -10px 30px rgba(0,0,0,0.5);
+    padding: 60px 0 !important;
+    position: relative;
+}
+.woocommerce-products-header::after {
+    content: '';
+    position: absolute;
+    bottom: -2px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 300px;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, var(--lujo-dorado), transparent);
+}
+.woocommerce-products-header__title {
+    text-shadow: 0 2px 15px rgba(0,0,0,0.8);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+
+/* 4. Product Cards Levitation & Micro-animations */
+.woocommerce ul.products li.product {
+    background: linear-gradient(145deg, #1c1c1c, #141414) !important;
+    border: 1px solid rgba(212, 175, 55, 0.1) !important;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.4) !important;
+}
+.woocommerce ul.products li.product:hover {
+    border-color: var(--lujo-dorado) !important;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.8), 0 0 25px rgba(212, 175, 55, 0.2) !important;
+}
+
+/* 5. Invert WooCommerce Placeholder Image (White Mountain to Dark) */
+.woocommerce ul.products li.product a img[src*="placeholder"] {
+    filter: invert(0.9) hue-rotate(180deg) brightness(0.8);
+    background: #fff;
+    opacity: 0.7;
+}
+
+/* 6. Sidebar (Frosted Glass Widget) */
+.widget {
+    background: rgba(31, 31, 31, 0.6) !important;
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.05) !important;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+.widget ul li a {
+    display: inline-block;
+    transform: translateX(0);
+    transition: transform 0.3s ease, color 0.3s ease;
+    position: relative;
+}
+.widget ul li a:hover {
+    transform: translateX(12px);
+}
+.widget ul li a:hover::before {
+    content: '❯';
+    color: var(--lujo-dorado);
+    font-size: 0.9em;
+    position: absolute;
+    left: -14px;
+    top: 2px;
+}
+
 EOF
 
 # 2. Create functions.php for Child Theme
@@ -865,6 +985,16 @@ function dubai_importados_enqueue_styles() {
 add_action( 'init', 'remove_storefront_footer_credit', 10 );
 function remove_storefront_footer_credit() {
     remove_action( 'storefront_footer', 'storefront_credit', 20 );
+}
+
+// Custom Luxury Placeholder Image for Dubai Importados
+add_filter('woocommerce_placeholder_img_src', 'dubai_custom_placeholder', 10);
+function dubai_custom_placeholder($src) {
+    if ( is_admin() ) return $src; // Prevent broken image icons in wp-admin
+    
+    // Generate a sleek Dark Mode SVG with Gold text
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><defs><radialGradient id="grad" cx="50%" cy="50%" r="50%" fx="50%" fy="50%"><stop offset="0%" stop-color="#2a2a2a" /><stop offset="100%" stop-color="#0a0a0a" /></radialGradient></defs><rect width="100%" height="100%" fill="url(#grad)" /><circle cx="400" cy="380" r="160" fill="none" stroke="#D4AF37" stroke-width="4" stroke-dasharray="15,10" opacity="0.4"/><text x="400" y="380" font-family="Arial, sans-serif" font-size="55" font-weight="bold" fill="#D4AF37" text-anchor="middle" letter-spacing="4" opacity="0.8">DUBAI</text><text x="400" y="420" font-family="Arial, sans-serif" font-size="22" fill="#D4AF37" text-anchor="middle" letter-spacing="8" opacity="0.5">IMPORTADOS</text><text x="400" y="580" font-family="Arial, sans-serif" font-size="16" fill="#888" text-anchor="middle" letter-spacing="2" opacity="0.4">IMAGEN EN CAMINO</text></svg>';
+    return 'data:image/svg+xml;base64,' . base64_encode($svg);
 }
 
 // Add Custom Footer

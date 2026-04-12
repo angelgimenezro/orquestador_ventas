@@ -212,7 +212,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const responses = $input.all();\nconst batchItem = $('Loop Productos').first().json;\nconst binaries = [];\nfor (const item of responses) {\n    const data = item.json;\n    if (data.sku === batchItem.sku && Array.isArray(data.base64)) {\n        data.base64.forEach((b64, index) => {\n            let mime = 'image/jpeg';\n            let b64Str = b64;\n            if (b64.includes('data:image')) {\n                const match = b64.match(/data:image\\/(\\w+);base64,(.*)/);\n                if (match) {\n                    mime = `image/${match[1]}`;\n                    b64Str = match[2];\n                }\n            }\n            const filename = `${batchItem.sku}-${index}-${Date.now()}.jpg`;\n            binaries.push({\n                json: {filename, mime, product_id: batchItem.id},\n                binary: {data: {data: b64Str, mimeType: mime, fileName: filename}}\n            });\n        });\n    }\n}\nreturn binaries;"
+        "jsCode": "const responses = $input.all();\nconst batchItem = $('Loop Productos').first().json;\nconst binaries = [];\nfor (const item of responses) {\n    const data = item.json;\n    if (data.sku === batchItem.sku && Array.isArray(data.base64)) {\n        data.base64.forEach((b64, index) => {\n            let mime = 'image/jpeg';\n            let b64Str = b64;\n            let ext = 'jpg';\n            if (b64.includes('data:image')) {\n                const match = b64.match(/data:image\\/(\\w+);base64,(.*)/);\n                if (match) {\n                    mime = `image/${match[1]}`;\n                    b64Str = match[2];\n                    ext = match[1] === 'jpeg' ? 'jpg' : match[1];\n                }\n            }\n            const filename = `${batchItem.sku}-${index}-${Date.now()}.${ext}`;\n            binaries.push({\n                json: {filename, mime, product_id: batchItem.id},\n                binary: {data: {data: b64Str, mimeType: mime, fileName: filename}}\n            });\n        });\n    }\n}\nif (binaries.length === 0) return [{json: {empty: true}}];\nreturn binaries;"
       },
       "id": "prepare-binaries",
       "name": "Preparar Binarios",
@@ -258,6 +258,7 @@
         1900,
         200
       ],
+      "OnError": "continueErrorOutput",
       "credentials": {
         "httpBasicAuth": {
           "id": "wordpressAdmin123",
@@ -267,7 +268,27 @@
     },
     {
       "parameters": {
-        "jsCode": "const uploaded = $input.all();\nconst product = $('Loop Productos').first().json;\nconst newImages = uploaded.map(u => ({ id: u.json.id }));\nconst currentImages = product.current_images.map(img => ({ id: img.id }));\nconst finalImages = [...currentImages, ...newImages];\nif (newImages.length > 0) {\n  return [{json: {id: product.id, images: finalImages}}];\n} else {\n  return [];\n}"
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.empty === true }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "check-empty",
+      "name": "Check Empty",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1800,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const uploaded = $input.all();\nconst product = $('Loop Productos').first().json;\nconst newImages = [];\nfor (const u of uploaded) {\n    if (u.json && u.json.id) newImages.push({ id: u.json.id });\n}\nif (newImages.length > 0) {\n    const currentImages = product.current_images ? product.current_images.map(img => ({ id: img.id })) : [];\n    const finalImages = [...currentImages, ...newImages];\n    return [{json: {id: product.id, images: finalImages}}];\n}\nreturn [{json: {empty: true}}];"
       },
       "id": "aggregate-images",
       "name": "Agrupar Imágenes",
@@ -299,6 +320,7 @@
         2300,
         200
       ],
+      "OnError": "continueErrorOutput",
       "credentials": {
         "wooCommerceApi": {
           "id": "woocommerce123456",
@@ -395,6 +417,24 @@
     },
     "Preparar Binarios": {
       "main": [
+        [
+          {
+            "node": "Check Empty",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Empty": {
+      "main": [
+        [
+          {
+            "node": "Loop Productos",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Subir a WordPress",
